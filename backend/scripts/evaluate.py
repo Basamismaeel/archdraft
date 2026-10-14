@@ -44,7 +44,12 @@ def row(sample: str, rep: int, result: GenerateResult) -> dict[str, object]:
         "unneeded_boxes": len(j.unjustified_elements) if j else None,
         "illogical_connections": len(j.illogical_connections) if j else None,
         "elements": s.elements,
-        "relations": s.relations,
+        "relationships": s.relationships,
+        "containers": s.containers,
+        "components": s.components,
+        "interfaces": s.interfaces,
+        "c4_checklist_pct": result.notation.percent,
+        "judge_notation_pct": j.notation_score if j else None,
         "traced_elements_pct": round(100 * s.traced_elements / s.elements, 1) if s.elements else 0,
         "ids_cited_pct": result.coverage.percent,
         "validation_errors_left": len(errors) if result.mode != "baseline" else None,
@@ -79,11 +84,16 @@ METRICS = [
     ("obligations_missing", "Obligations missing ↓"),
     ("unneeded_boxes", "Boxes no requirement needs ↓"),
     ("illogical_connections", "Illogical connections ↓"),
+    ("c4_checklist_pct", "C4 notation checklist, mechanical (%) ↑"),
+    ("judge_notation_pct", "C4 notation checklist, judge (%) ↑"),
     ("traced_elements_pct", "Elements that cite a requirement (%) ↑"),
     ("ids_cited_pct", "Requirement IDs cited (%) ↑"),
     ("validation_errors_left", "Validation errors left ↓"),
     ("elements", "Elements"),
-    ("relations", "Relations"),
+    ("relationships", "Relationships"),
+    ("containers", "Containers"),
+    ("components", "Components"),
+    ("interfaces", "Provided interfaces"),
     ("datastore_technologies", "Distinct datastore technologies"),
     ("llm_calls", "LLM calls"),
     ("seconds", "Time (s)"),
@@ -102,7 +112,8 @@ def report(rows: list[dict[str, object]], runs: int) -> str:
         "",
         "**Method.** In each repetition the three modes receive identical requirements. An "
         "independent judge prompt (`agents/prompts/judge.md`, separate from the pipeline's own "
-        "critic) grades each diagram, as Mermaid text, against the same list of design obligations "
+        "critic) grades each result's diagrams, as PlantUML text, against the same list of "
+        "design obligations "
         "produced by that repetition's requirements analyst. "
         "Score = (met + 0.5 × partial) / total. "
         "The judge is itself an LLM, so read the numbers as indicative; the spread across "

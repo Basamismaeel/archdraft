@@ -15,6 +15,12 @@ PROMPTS_DIR = Path(__file__).resolve().parent / "agents" / "prompts"
 load_dotenv(REPO_ROOT / ".env", override=False)
 
 
+def plantuml_jar() -> Path:
+    """The PlantUML jar used to render diagrams. Installed by scripts/setup_plantuml.py."""
+    configured = os.environ.get("PLANTUML_JAR", "").strip()
+    return Path(configured) if configured else BACKEND_DIR / "tools" / "plantuml.jar"
+
+
 class ConfigError(RuntimeError):
     """Raised when a required setting is missing. The message says how to fix it."""
 
@@ -36,6 +42,35 @@ def fallback_model_names() -> list[str]:
     GEMINI_FALLBACK_MODEL takes one model or a comma-separated list."""
     raw = os.environ.get("GEMINI_FALLBACK_MODEL", "")
     return [name.strip() for name in raw.split(",") if name.strip()]
+
+
+THINKING_LEVELS = {"minimal", "low", "medium", "high"}
+DEFAULT_THINKING_LEVEL = "low"
+DEFAULT_TIME_BUDGET_S = 150.0
+
+
+def thinking_level() -> str:
+    """How hard Gemini thinks before answering: GEMINI_THINKING_LEVEL (minimal, low, medium,
+    high). Low by default: the schemas and rules carry the structure, and higher levels made a
+    run take several minutes."""
+    level = os.environ.get("GEMINI_THINKING_LEVEL", "").strip().lower() or DEFAULT_THINKING_LEVEL
+    if level not in THINKING_LEVELS:
+        raise ConfigError(
+            f"GEMINI_THINKING_LEVEL is {level!r}; use one of {', '.join(sorted(THINKING_LEVELS))}."
+        )
+    return level
+
+
+def time_budget_seconds() -> float:
+    """ARCHDRAFT_TIME_BUDGET_S: a repair or revision round (a full model rewrite) only starts
+    when it should still finish inside this many seconds from the start of the run."""
+    raw = os.environ.get("ARCHDRAFT_TIME_BUDGET_S", "").strip()
+    try:
+        return float(raw) if raw else DEFAULT_TIME_BUDGET_S
+    except ValueError as exc:
+        raise ConfigError(
+            f"ARCHDRAFT_TIME_BUDGET_S must be a number of seconds, not {raw!r}."
+        ) from exc
 
 
 def require_credentials() -> None:

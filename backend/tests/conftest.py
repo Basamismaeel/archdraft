@@ -1,4 +1,5 @@
-"""Shared fixtures: a hand-written model and an offline stub LLM. No test calls a live API."""
+"""Shared fixtures: the banking C4 model split into each agent's answer, and an offline stub LLM.
+No test calls a live API."""
 
 from collections.abc import AsyncGenerator, Iterator
 from pathlib import Path
@@ -11,213 +12,138 @@ from google.genai import types
 
 from archdraft import config
 from archdraft.schema import (
-    ArchitectureModel,
+    C4Model,
+    ComponentDesign,
+    ContainerModel,
     CriticReport,
+    Fulfilment,
     JudgeReport,
+    NotationCheck,
+    ObligationCheck,
     RequirementsAnalysis,
 )
+from tests.c4_fixtures import BANKING_REQUIREMENTS, banking_model
 
-LIBRARY_REQUIREMENTS = """\
-FR-01: Members can search the catalogue by title, author or ISBN.
-FR-02: Librarians can add, edit and remove books.
-FR-03: Members can borrow and return books.
-FR-04: The system emails members when a loan is overdue.
-NFR-01: Catalogue search responds within 1 second.
-NFR-02: Loan history is kept for 5 years.
+__all__ = ["BANKING_REQUIREMENTS"]
+
+BASELINE_PUML = """Here is the diagram:
+```plantuml
+@startuml
+[Web App] --> [API]
+[API] --> [Database]
+@enduml
+```
 """
 
 
-def library_model() -> ArchitectureModel:
-    return ArchitectureModel.model_validate(
-        {
-            "system_name": "Library System",
-            "system_description": "Catalogue and loans for a public library.",
-            "requirements": [
-                {"id": "FR-01", "text": "Search the catalogue", "kind": "functional"},
-                {"id": "FR-02", "text": "Manage books", "kind": "functional"},
-                {"id": "FR-03", "text": "Borrow and return", "kind": "functional"},
-                {"id": "FR-04", "text": "Overdue emails", "kind": "functional"},
-                {"id": "NFR-01", "text": "Search within 1 s", "kind": "non_functional"},
-                {"id": "NFR-02", "text": "Keep loans 5 years", "kind": "non_functional"},
-            ],
-            "elements": [
-                {
-                    "id": "member",
-                    "name": "Member",
-                    "kind": "person",
-                    "technology": None,
-                    "responsibility": "Searches and borrows books.",
-                    "satisfies": ["FR-01", "FR-03"],
-                    "confidence": 1.0,
-                },
-                {
-                    "id": "librarian",
-                    "name": "Librarian",
-                    "kind": "person",
-                    "technology": None,
-                    "responsibility": "Maintains the catalogue.",
-                    "satisfies": ["FR-02"],
-                    "confidence": 1.0,
-                },
-                {
-                    "id": "web-app",
-                    "name": "Web App",
-                    "kind": "component",
-                    "technology": "React",
-                    "responsibility": "UI for members and librarians.",
-                    "satisfies": ["FR-01", "FR-02", "FR-03"],
-                    "confidence": 0.9,
-                },
-                {
-                    "id": "library-api",
-                    "name": "Library API",
-                    "kind": "component",
-                    "technology": "FastAPI",
-                    "responsibility": "Catalogue and loan logic.",
-                    "satisfies": ["FR-01", "FR-02", "FR-03", "FR-04", "NFR-01"],
-                    "confidence": 0.9,
-                },
-                {
-                    "id": "catalogue-db",
-                    "name": "Catalogue DB",
-                    "kind": "datastore",
-                    "technology": "PostgreSQL 16",
-                    "responsibility": "Books, members, loans.",
-                    "satisfies": ["FR-02", "FR-03", "NFR-02"],
-                    "confidence": 0.9,
-                },
-                {
-                    "id": "email",
-                    "name": "Email Service",
-                    "kind": "external",
-                    "technology": "SendGrid",
-                    "responsibility": "Delivers reminder emails.",
-                    "satisfies": ["FR-04"],
-                    "confidence": 0.8,
-                },
-            ],
-            "relations": [
-                {
-                    "id": "member-web",
-                    "source": "member",
-                    "target": "web-app",
-                    "description": "searches and borrows",
-                    "protocol": "HTTPS",
-                    "satisfies": ["FR-01", "FR-03"],
-                },
-                {
-                    "id": "librarian-web",
-                    "source": "librarian",
-                    "target": "web-app",
-                    "description": "manages books",
-                    "protocol": "HTTPS",
-                    "satisfies": ["FR-02"],
-                },
-                {
-                    "id": "web-api",
-                    "source": "web-app",
-                    "target": "library-api",
-                    "description": "calls",
-                    "protocol": "HTTPS/JSON",
-                    "satisfies": ["FR-01", "FR-02", "FR-03"],
-                },
-                {
-                    "id": "api-db",
-                    "source": "library-api",
-                    "target": "catalogue-db",
-                    "operation": "reads_writes",
-                    "description": "reads and writes",
-                    "protocol": "SQL",
-                    "satisfies": ["FR-01", "FR-03", "NFR-02"],
-                },
-                {
-                    "id": "api-email",
-                    "source": "library-api",
-                    "target": "email",
-                    "description": "sends overdue reminders",
-                    "protocol": "HTTPS",
-                    "satisfies": ["FR-04"],
-                },
-            ],
-            "unresolved": [],
-        }
-    )
-
-
-def library_analysis() -> RequirementsAnalysis:
-    model = library_model()
+def banking_analysis() -> RequirementsAnalysis:
+    model = banking_model()
     return RequirementsAnalysis.model_validate(
         {
-            "system_name": "Library System",
-            "system_description": "Catalogue and loans for a public library.",
+            "system_name": model.system_name,
+            "system_description": model.system_description,
             "requirements": [r.model_dump() for r in model.requirements],
-            "actors": ["Member", "Librarian", "Email provider"],
+            "actors": ["Personal Banking Customer"],
+            "external_systems": ["Mainframe Banking System", "E-mail System"],
             "data_classes": [
                 {
-                    "name": "catalogue and loans",
-                    "requirement_ids": ["FR-02", "FR-03", "NFR-02"],
-                    "characteristics": "small, relational, transactional, kept 5 years",
+                    "name": "credentials and access logs",
+                    "requirement_ids": ["FR-03"],
+                    "characteristics": "small, relational, transactional",
                     "personal_data": True,
                 }
             ],
             "obligations": [
                 {
                     "id": "OB-01",
-                    "requirement_ids": ["FR-01", "NFR-01"],
-                    "category": "performance",
-                    "statement": "Catalogue search is served by an indexed store.",
+                    "requirement_ids": ["NFR-01"],
+                    "category": "integration",
+                    "statement": "Account data is read from the mainframe through one facade.",
                 },
                 {
                     "id": "OB-02",
                     "requirement_ids": ["FR-04"],
                     "category": "integration",
-                    "statement": "Overdue reminders are sent through an email provider.",
+                    "statement": "Password reset e-mails are sent through the e-mail system.",
                 },
             ],
             "ambiguities": [
                 {
                     "requirement_id": "FR-04",
-                    "issue": "How many reminders?",
-                    "assumption": "One email per overdue loan.",
+                    "issue": "How long is a reset link valid?",
+                    "assumption": "24 hours.",
                 }
             ],
         }
     )
 
 
-def library_model_with_fulfilments() -> ArchitectureModel:
-    data = library_model().model_dump()
-    data["fulfilments"] = [
-        {
-            "obligation_id": "OB-01",
-            "element_ids": ["catalogue-db"],
-            "relation_ids": ["api-db"],
-            "explanation": "Indexed PostgreSQL tables.",
-        },
-        {
-            "obligation_id": "OB-02",
-            "element_ids": ["email"],
-            "relation_ids": ["api-email"],
-            "explanation": "API calls SendGrid.",
-        },
+def banking_with_fulfilments() -> C4Model:
+    model = banking_model()
+    model.fulfilments = [
+        Fulfilment(
+            obligation_id="OB-01",
+            element_ids=["facade", "mainframe"],
+            relationship_ids=["r14"],
+            explanation="The facade is the only component that calls the mainframe.",
+        ),
+        Fulfilment(
+            obligation_id="OB-02",
+            element_ids=["mailer", "email"],
+            relationship_ids=["r15"],
+            explanation="The e-mail component sends resets via SMTP.",
+        ),
     ]
-    return ArchitectureModel.model_validate(data)
+    return model
+
+
+def container_answer() -> ContainerModel:
+    """The container architect's half of the banking model (levels 1 and 2)."""
+    model = banking_model()
+    component_ids = {c.id for c in model.components}
+    return ContainerModel(
+        system_name=model.system_name,
+        system_description=model.system_description,
+        requirements=model.requirements,
+        people=model.people,
+        external_systems=model.external_systems,
+        containers=model.containers,
+        relationships=[
+            r
+            for r in model.relationships
+            if r.source not in component_ids and r.target not in component_ids
+        ],
+        unresolved=[],
+    )
+
+
+def component_answer() -> ComponentDesign:
+    """The component designer's half of the banking model (level 3)."""
+    model = banking_with_fulfilments()
+    component_ids = {c.id for c in model.components}
+    return ComponentDesign(
+        components=model.components,
+        relationships=[
+            r for r in model.relationships if r.source in component_ids or r.target in component_ids
+        ],
+        fulfilments=model.fulfilments,
+    )
 
 
 def critic_report(status: str = "met", findings: int = 0) -> CriticReport:
     return CriticReport.model_validate(
         {
             "obligation_checks": [
-                {"obligation_id": "OB-01", "status": status, "reason": "catalogue-db, api-db"},
-                {"obligation_id": "OB-02", "status": "met", "reason": "api-email"},
+                {"obligation_id": "OB-01", "status": status, "reason": "facade -> mainframe"},
+                {"obligation_id": "OB-02", "status": "met", "reason": "mailer -> email"},
             ],
             "findings": [
                 {
                     "severity": "major",
                     "requirement_ids": ["NFR-01"],
-                    "element_ids": ["catalogue-db"],
-                    "problem": "No search index for a 1 s target.",
-                    "fix": "Add a search index fed by the API.",
+                    "element_ids": ["accounts"],
+                    "problem": "Accounts controller bypasses the facade.",
+                    "fix": "Route all mainframe calls through the facade.",
                 }
             ]
             * findings,
@@ -225,12 +151,26 @@ def critic_report(status: str = "met", findings: int = 0) -> CriticReport:
     )
 
 
+def judge_report() -> JudgeReport:
+    return JudgeReport(
+        obligation_checks=[
+            ObligationCheck(obligation_id="OB-01", status="met", reason="facade"),
+            ObligationCheck(obligation_id="OB-02", status="partial", reason="mailer"),
+        ],
+        notation_checks=[
+            NotationCheck(item="Does the diagram have a title?", passed=True, note="yes"),
+            NotationCheck(item="Does every arrow have a label?", passed=False, note="no"),
+        ],
+        unjustified_elements=[],
+        illogical_connections=[],
+    )
+
+
 class StubLlm(BaseLlm):
     """Answers as whichever agent is asking, chosen by the requested output schema.
 
-    `responses` maps a schema name ("RequirementsAnalysis", "ArchitectureModel", "CriticReport",
-    "JudgeReport", or "text" for agents without a schema) to the answers to give, in order;
-    the last answer repeats. Every request is recorded."""
+    `responses` maps a schema class name (or "text" for agents without a schema) to the answers
+    to give in order; the last answer repeats. Every request is recorded."""
 
     responses: dict[str, list[str]] = {}
     requests: list[LlmRequest] = []
@@ -254,30 +194,26 @@ def _schema_name(request: LlmRequest) -> str:
 
 
 def stub_answers(
-    architectures: list[str] | None = None,
+    containers: list[str] | None = None,
+    components: list[str] | None = None,
+    revisions: list[str] | None = None,
     critics: list[str] | None = None,
-    baseline: str = "flowchart TD\n  A[App] --> B[(DB)]",
-    judge: str | None = None,
+    baseline: str = BASELINE_PUML,
 ) -> dict[str, list[str]]:
     return {
-        "RequirementsAnalysis": [library_analysis().model_dump_json()],
-        "ArchitectureModel": architectures or [library_model_with_fulfilments().model_dump_json()],
+        "RequirementsAnalysis": [banking_analysis().model_dump_json()],
+        "ContainerModel": containers or [container_answer().model_dump_json()],
+        "ComponentDesign": components or [component_answer().model_dump_json()],
+        "C4Model": revisions or [banking_with_fulfilments().model_dump_json()],
         "CriticReport": critics or [critic_report().model_dump_json()],
+        "JudgeReport": [judge_report().model_dump_json()],
         "text": [baseline],
-        "JudgeReport": [
-            judge
-            or JudgeReport(
-                obligation_checks=critic_report().obligation_checks,
-                unjustified_elements=[],
-                illogical_connections=[],
-            ).model_dump_json()
-        ],
     }
 
 
 @pytest.fixture
-def model() -> ArchitectureModel:
-    return library_model()
+def model() -> C4Model:
+    return banking_with_fulfilments()
 
 
 @pytest.fixture

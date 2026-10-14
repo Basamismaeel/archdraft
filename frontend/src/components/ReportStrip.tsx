@@ -1,5 +1,5 @@
 import type { GenerateResult, ValidationIssue } from "../api";
-import { normaliseId } from "./Inspector";
+import { elementsOf, normaliseId } from "./Inspector";
 
 interface Props {
   result: GenerateResult;
@@ -8,19 +8,29 @@ interface Props {
 }
 
 const RULE_LABELS: Record<string, string> = {
-  relation_endpoint_exists: "Relation points to a missing element",
-  no_isolated_element: "Isolated element",
+  unique_id: "Duplicate ID",
+  relationship_endpoint: "Relationship points to a missing element",
+  context_relationship: "System Context level disagrees with the containers",
+  container_relationship: "Container level disagrees with the components",
+  technology_choice: "Technology left as a choice",
+  component_container: "Component outside an application container",
+  container_has_components: "Application without components",
+  queue_per_container: "Broker drawn as one container",
+  description_present: "Missing description",
+  technology_present: "Missing technology",
+  specific_label: "Vague relationship label",
+  relationship_technology: "Missing protocol between processes",
+  datastore_fed: "Data store not fed",
+  interface_reference: "Unknown interface",
+  isolated_element: "Isolated element",
   element_traced: "Element cites no requirement",
-  relation_traced: "Relation cites no requirement",
+  relationship_traced: "Relationship cites no requirement",
   known_requirement_id: "Unknown requirement ID",
   requirement_accounted_for: "Requirement not covered or explained",
-  unique_element_id: "Duplicate element ID",
   input_requirement_kept: "Requirement dropped from the input",
-  datastore_written: "Datastore never written to",
   obligation_addressed: "Obligation not addressed",
   fulfilment_reference: "Fulfilment names a missing part",
   blanket_citation: "Blanket citation",
-  over_citation: "Element cites too much",
 };
 
 function seconds(ms: number): string {
@@ -34,7 +44,7 @@ function pct(n: number, total: number): string {
 export function ReportStrip({ result, onSelectElement, onHighlightRequirement }: Props) {
   const model = result.model;
   const texts = new Map((model?.requirements ?? []).map((r) => [normaliseId(r.id), r.text]));
-  const elementIds = new Set((model?.elements ?? []).map((e) => e.id));
+  const elementIds = new Set(model ? elementsOf(model).map((e) => e.id) : []);
   const unresolved = new Map((model?.unresolved ?? []).map((u) => [normaliseId(u.requirement_id), u.reason]));
   const errors = result.validation_errors.filter((e) => (e.severity ?? "error") === "error");
   const warnings = result.validation_errors.filter((e) => e.severity === "warning");
@@ -116,6 +126,19 @@ export function ReportStrip({ result, onSelectElement, onHighlightRequirement }:
               : "Not analysed: single-agent mode has no analyst or critic."}
           </p>
         )}
+      </div>
+
+      <div className="report-cell">
+        <h3>C4 notation checklist</h3>
+        <p className="big-number">{Math.round(result.notation.percent)}%</p>
+        <ul className="plain-list small checklist">
+          {result.notation.items.map((i) => (
+            <li key={i.item} className={i.passed ? "" : "error-text"}>
+              {i.passed ? "✓" : "✗"} {i.item} <span className="muted">({i.detail})</span>
+            </li>
+          ))}
+        </ul>
+        <p className="muted small">checked mechanically against c4model.com's review checklist</p>
       </div>
 
       <div className="report-cell wide">

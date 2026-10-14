@@ -19,6 +19,12 @@ class ProjectSummary(BaseModel):
     system_name: str
     coverage_percent: float
     error_count: int
+    legacy: bool = False  # made by ArchDraft v1/v2 (one flat Mermaid diagram); cannot be opened
+
+
+def is_legacy(data: dict[str, Any]) -> bool:
+    """Runs from before the C4 model have no `views`."""
+    return "views" not in data
 
 
 def data_dir() -> Path:
@@ -56,6 +62,7 @@ def list_projects() -> list[ProjectSummary]:
                     system_name=model.get("system_name") or "(baseline diagram)",
                     coverage_percent=data.get("coverage", {}).get("percent", 0.0),
                     error_count=len(data.get("validation_errors", [])),
+                    legacy=is_legacy(data),
                 )
             )
         except (OSError, ValueError, AttributeError):

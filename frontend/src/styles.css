@@ -291,18 +291,6 @@ select {
   padding: 0.5rem;
 }
 
-/* Mermaid node states. Selection colours are set inline by DiagramPanel (Mermaid's own
-   inline !important styles cannot be overridden from a stylesheet). */
-.diagram-canvas g.node.is-clickable {
-  cursor: pointer;
-}
-.diagram-canvas g.node.is-clickable:hover {
-  filter: drop-shadow(0 0 3px rgba(31, 95, 209, 0.55));
-}
-.diagram-canvas g.node.is-dimmed {
-  opacity: 0.3;
-}
-
 /* ---- Inspector ---- */
 
 .inspector {
@@ -391,7 +379,7 @@ select {
 
 .report {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 1rem;
   margin-top: 1rem;
   border: 1px solid var(--border);
@@ -568,6 +556,65 @@ select {
 }
 .judge-detail li {
   padding: 0.2rem 0;
+}
+
+/* ---- C4 view tabs and PlantUML SVG ---- */
+
+.view-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 0.6rem;
+}
+.notation-toggle {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.notation-toggle button {
+  border: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--border-strong);
+  font-size: 0.82rem;
+  padding: 0.25rem 0.7rem;
+}
+.notation-toggle button:last-child {
+  border-right: 0;
+}
+.notation-toggle button.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+.view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.view-tabs button {
+  font-size: 0.82rem;
+  padding: 0.25rem 0.6rem;
+  border-color: var(--border);
+}
+.view-tabs button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.diagram-canvas a.diagram-link {
+  cursor: pointer;
+}
+.diagram-canvas a.diagram-link:hover {
+  filter: drop-shadow(0 0 3px rgba(31, 95, 209, 0.55));
+}
+.diagram-canvas a.is-dimmed {
+  opacity: 0.3;
+}
+.checklist li {
+  padding: 0.1rem 0;
 }
 
 /* ---- Narrow screens: stack everything ---- */

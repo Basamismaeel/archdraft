@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { ArchitectureModel, CheckStatus, GenerateResult, Requirement } from "../api";
+import { SYSTEM_ID } from "../api";
+import type { C4Model, CheckStatus, ContainerType, GenerateResult, Requirement } from "../api";
 
 export interface Highlight {
   key: string; // e.g. "req:FR-01", "ob:OB-03", "finding:2"
@@ -16,27 +17,63 @@ interface Props {
 
 type Tab = "requirements" | "obligations" | "review" | "questions";
 
+const CONTAINER_TYPE: Record<ContainerType, string> = {
+  web_app: "server-side web application",
+  spa: "single-page application",
+  mobile_app: "mobile app",
+  desktop_app: "desktop app",
+  api: "API application",
+  worker: "background worker",
+  function: "serverless function",
+  database: "database",
+  queue: "message queue",
+  topic: "pub/sub topic",
+  blob_store: "object / blob store",
+  file_system: "file system",
+};
+
 export function normaliseId(raw: string): string {
   const m = raw.trim().match(/^(N?FR)-0*(\d+)$/i);
   return m ? `${m[1].toUpperCase()}-${m[2].padStart(2, "0")}` : raw.trim();
 }
 
-function requirementIndex(model: ArchitectureModel): Map<string, Requirement> {
-  return new Map(model.requirements.map((r) => [normaliseId(r.id), r]));
+interface AnyElement {
+  id: string;
+  name: string;
+  description: string;
+  satisfies: string[];
+  typeLabel: string;
+  technology?: string;
 }
 
-export function elementsSatisfying(model: ArchitectureModel, requirementId: string): string[] {
+/** Every element of the model with a human-readable C4 type. */
+export function elementsOf(model: C4Model): AnyElement[] {
+  const containerName = new Map(model.containers.map((c) => [c.id, c.name]));
+  return [
+    ...model.people.map((p) => ({ ...p, typeLabel: "Person" })),
+    ...model.external_systems.map((s) => ({ ...s, typeLabel: "External software system" })),
+    ...model.containers.map((c) => ({ ...c, typeLabel: `Container · ${CONTAINER_TYPE[c.type]}` })),
+    ...model.components.map((c) => ({
+      ...c,
+      typeLabel: `Component · in ${containerName.get(c.container_id) ?? c.container_id}`,
+    })),
+  ];
+}
+
+export function elementsSatisfying(model: C4Model, requirementId: string): string[] {
   const target = normaliseId(requirementId);
-  return model.elements.filter((e) => e.satisfies.some((r) => normaliseId(r) === target)).map((e) => e.id);
+  return elementsOf(model)
+    .filter((e) => e.satisfies.some((r) => normaliseId(r) === target))
+    .map((e) => e.id);
 }
 
-/** Elements touched by an obligation's fulfilment: named elements plus both ends of named relations. */
-export function elementsFulfilling(model: ArchitectureModel, obligationId: string): string[] {
+/** Elements touched by an obligation's fulfilment: named elements plus both ends of named relationships. */
+export function elementsFulfilling(model: C4Model, obligationId: string): string[] {
   const fulfilment = (model.fulfilments ?? []).find((f) => f.obligation_id === obligationId);
   if (!fulfilment) return [];
   const ids = new Set(fulfilment.element_ids);
-  for (const rel of model.relations) {
-    if (fulfilment.relation_ids.includes(rel.id)) {
+  for (const rel of model.relationships) {
+    if (fulfilment.relationship_ids.includes(rel.id)) {
       ids.add(rel.source);
       ids.add(rel.target);
     }
@@ -44,20 +81,18 @@ export function elementsFulfilling(model: ArchitectureModel, obligationId: strin
   return [...ids];
 }
 
-const STATUS_LABEL: Record<CheckStatus, string> = { met: "met", partial: "partial", missing: "missing" };
-
 function StatusBadge({ status }: { status: CheckStatus | undefined }) {
   if (!status) return <span className="badge">not reviewed</span>;
-  return <span className={`badge badge-${status}`}>{STATUS_LABEL[status]}</span>;
+  return <span className={`badge badge-${status}`}>{status}</span>;
 }
 
 function RequirementList({ model, highlight, onHighlight }: {
-  model: ArchitectureModel;
+  model: C4Model;
   highlight: Highlight | null;
   onHighlight: Props["onHighlight"];
 }) {
   const unresolved = new Map(model.unresolved.map((u) => [normaliseId(u.requirement_id), u.reason]));
-  const citedByRelation = new Set(model.relations.flatMap((r) => r.satisfies.map(normaliseId)));
+  const citedByRelationship = new Set(model.relationships.flatMap((r) => r.satisfies.map(normaliseId)));
   return (
     <>
       <p className="muted small">
@@ -71,12 +106,12 @@ function RequirementList({ model, highlight, onHighlight }: {
           const status =
             elements.length > 0
               ? `${elements.length} element${elements.length === 1 ? "" : "s"}`
-              : citedByRelation.has(id)
-                ? "relation only"
+              : citedByRelationship.has(id)
+                ? "relationship only"
                 : unresolved.has(id)
                   ? "unresolved"
                   : "not covered";
-          const bad = elements.length === 0 && !citedByRelation.has(id);
+          const bad = elements.length === 0 && !citedByRelationship.has(id);
           return (
             <li key={id}>
               <button
@@ -109,8 +144,8 @@ function ObligationList({ result, highlight, onHighlight }: {
   return (
     <>
       <p className="muted small">
-        Design obligations the analyst derived from the requirements, with the critic's verdict on the final design.
-        Click one to highlight the parts of the design that fulfil it.
+        Design obligations the analyst derived from the requirements, with the critic's verdict on the final model.
+        Click one to highlight the elements that fulfil it.
       </p>
       <ul className="req-list">
         {analysis.obligations.map((ob) => {
@@ -157,13 +192,13 @@ function ReviewList({ result, highlight, onHighlight, onSelectElement }: {
 }) {
   const review = result.review!;
   const rounds = result.review_history ?? [];
-  const names = new Map((result.model?.elements ?? []).map((e) => [e.id, e.name]));
+  const names = new Map(elementsOf(result.model!).map((e) => [e.id, e.name]));
   return (
     <>
       <p className="muted small">
         {rounds.length > 1
-          ? `The critic reviewed the design, the architect revised it, and the critic reviewed it again. These are the findings on the final design.`
-          : "The critic's findings on the final design."}
+          ? "The critic reviewed the model, the architect revised it, and the critic reviewed it again. These are the findings on the final model."
+          : "The critic's findings on the final model."}
       </p>
       {rounds.length > 0 && (
         <p className="small">
@@ -175,6 +210,11 @@ function ReviewList({ result, highlight, onHighlight, onSelectElement }: {
           ))}
         </p>
       )}
+      {(result.skipped_steps ?? []).map((s) => (
+        <p key={s} className="small muted">
+          {s}.
+        </p>
+      ))}
       {review.findings.length === 0 && <p className="small">No findings.</p>}
       <ul className="req-list">
         {review.findings.map((f, i) => {
@@ -184,9 +224,7 @@ function ReviewList({ result, highlight, onHighlight, onSelectElement }: {
               <button
                 type="button"
                 className={`req-row${highlight?.key === key ? " active" : ""}`}
-                onClick={() =>
-                  onHighlight(highlight?.key === key ? null : { key, elementIds: new Set(f.element_ids) })
-                }
+                onClick={() => onHighlight(highlight?.key === key ? null : { key, elementIds: new Set(f.element_ids) })}
               >
                 <span className={`badge badge-${f.severity}`}>{f.severity}</span>
                 <span className="req-text">{f.problem}</span>
@@ -260,15 +298,16 @@ export function Inspector(props: Props) {
       <aside className="panel inspector">
         <h2>Inspector</h2>
         <p className="muted">
-          The baseline returns diagram text only. There is no model behind it, so there is nothing to trace: no
-          element can say which requirement it serves.
+          The baseline returns PlantUML text only. There is no model behind it, so there is nothing to trace: no element
+          can say which requirement it serves.
         </p>
       </aside>
     );
   }
 
   const model = result.model;
-  const element = selected ? model.elements.find((e) => e.id === selected) : undefined;
+  const all = elementsOf(model);
+  const element = selected ? all.find((e) => e.id === selected) : undefined;
 
   if (!element) {
     const tabs: [Tab, string, boolean][] = [
@@ -319,15 +358,29 @@ export function Inspector(props: Props) {
     );
   }
 
-  const requirements = requirementIndex(model);
-  const names = new Map(model.elements.map((e) => [e.id, e.name]));
-  const outgoing = model.relations.filter((r) => r.source === element.id);
-  const incoming = model.relations.filter((r) => r.target === element.id);
+  const requirements = new Map<string, Requirement>(model.requirements.map((r) => [normaliseId(r.id), r]));
+  const names = new Map(all.map((e) => [e.id, e.name]));
+  const outgoing = model.relationships.filter((r) => r.source === element.id);
+  const incoming = model.relationships.filter((r) => r.target === element.id);
+  const component = model.components.find((c) => c.id === element.id);
+  const children = model.components.filter((c) => c.container_id === element.id);
   const issues = result.validation_errors.filter((e) => e.element_id === element.id);
   const findings = (result.review?.findings ?? []).filter((f) => f.element_ids.includes(element.id));
   const fulfils = (model.fulfilments ?? []).filter((f) => elementsFulfilling(model, f.obligation_id).includes(element.id));
   const obligationText = new Map((result.analysis?.obligations ?? []).map((o) => [o.id, o.statement]));
-  const op = (o: string | undefined) => (o && o !== "calls" ? ` (${o.replace("_", "/")})` : "");
+  const interfaceName = new Map(model.components.flatMap((c) => c.provides.map((i) => [i.id, i.name] as const)));
+  const detail = (r: (typeof model.relationships)[number]) =>
+    `${r.operation !== "calls" ? ` (${r.operation.replace("_", "/")})` : ""}${
+      r.interface_id && interfaceName.get(r.interface_id) ? ` via ${interfaceName.get(r.interface_id)}` : ""
+    }`;
+  const elementLink = (id: string) =>
+    id === SYSTEM_ID ? (
+      <strong>{model.system_name}</strong>
+    ) : (
+      <button type="button" className="link-button" onClick={() => props.onSelectElement(id)}>
+        {names.get(id) ?? id}
+      </button>
+    );
 
   return (
     <aside className="panel inspector">
@@ -336,24 +389,15 @@ export function Inspector(props: Props) {
       </button>
       <h2>{element.name}</h2>
       <p className="muted small">
-        {element.kind}
-        {element.technology ? ` · ${element.technology}` : ""}
+        <span className="badge">{element.typeLabel}</span>
+        {element.technology ? ` ${element.technology}` : ""}
       </p>
-      <p>{element.responsibility}</p>
-
-      <dl className="facts">
-        <dt>Confidence</dt>
-        <dd>
-          <span className="meter" aria-hidden="true">
-            <span style={{ width: `${Math.round(element.confidence * 100)}%` }} />
-          </span>{" "}
-          {element.confidence.toFixed(2)}
-        </dd>
-        <dt>ID</dt>
-        <dd>
-          <code>{element.id}</code>
-        </dd>
-      </dl>
+      <p>{element.description}</p>
+      {component && (
+        <p className="small">
+          Runs inside {elementLink(component.container_id)} (same process; not separately deployable).
+        </p>
+      )}
 
       <h3>Satisfies</h3>
       {element.satisfies.length === 0 && <p className="error-text">No requirement cited. This element is flagged.</p>}
@@ -368,6 +412,33 @@ export function Inspector(props: Props) {
           );
         })}
       </ul>
+
+      {component && component.provides.length > 0 && (
+        <>
+          <h3>Provided interfaces</h3>
+          <ul className="satisfies">
+            {component.provides.map((i) => (
+              <li key={i.id}>
+                <strong>{i.name}</strong>
+                <span className="muted small"> {i.operations.join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {children.length > 0 && (
+        <>
+          <h3>Components</h3>
+          <ul className="satisfies">
+            {children.map((c) => (
+              <li key={c.id}>
+                {elementLink(c.id)} <span className="muted small">{c.technology}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       {fulfils.length > 0 && (
         <>
@@ -401,28 +472,22 @@ export function Inspector(props: Props) {
         </>
       )}
 
-      <h3>Relations</h3>
-      {outgoing.length + incoming.length === 0 && <p className="muted small">None.</p>}
+      <h3>Relationships</h3>
+      {outgoing.length + incoming.length === 0 && <p className="muted small">None directly.</p>}
       <ul className="relations">
         {outgoing.map((r) => (
           <li key={r.id}>
-            →{" "}
-            <button type="button" className="link-button" onClick={() => props.onSelectElement(r.target)}>
-              {names.get(r.target) ?? r.target}
-            </button>
-            {op(r.operation)}: {r.description}
-            {r.protocol ? ` [${r.protocol}]` : ""}{" "}
+            {r.description} {elementLink(r.target)}
+            {detail(r)}
+            {r.technology ? ` [${r.technology}]` : ""}{" "}
             <span className="muted small">{r.satisfies.map(normaliseId).join(", ") || "no requirement"}</span>
           </li>
         ))}
         {incoming.map((r) => (
           <li key={r.id}>
-            ←{" "}
-            <button type="button" className="link-button" onClick={() => props.onSelectElement(r.source)}>
-              {names.get(r.source) ?? r.source}
-            </button>
-            {op(r.operation)}: {r.description}
-            {r.protocol ? ` [${r.protocol}]` : ""}{" "}
+            {elementLink(r.source)} {r.description.charAt(0).toLowerCase() + r.description.slice(1)} this
+            {detail(r)}
+            {r.technology ? ` [${r.technology}]` : ""}{" "}
             <span className="muted small">{r.satisfies.map(normaliseId).join(", ") || "no requirement"}</span>
           </li>
         ))}

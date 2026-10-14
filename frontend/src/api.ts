@@ -1,33 +1,99 @@
 // Types mirror backend/archdraft/schema.py and service.py.
 
 export type Mode = "pipeline" | "single_agent" | "baseline";
-export type ElementKind = "person" | "system" | "component" | "datastore" | "external";
 
-export interface ArchElement {
+export type ContainerType =
+  | "web_app"
+  | "spa"
+  | "mobile_app"
+  | "desktop_app"
+  | "api"
+  | "worker"
+  | "function"
+  | "database"
+  | "queue"
+  | "topic"
+  | "blob_store"
+  | "file_system";
+
+export const DATA_CONTAINER_TYPES: ContainerType[] = ["database", "queue", "topic", "blob_store", "file_system"];
+/** The software system as a whole: a relationship endpoint at System Context level (backend: schema.SYSTEM_ID). */
+export const SYSTEM_ID = "system";
+
+export interface Person {
   id: string;
   name: string;
-  kind: ElementKind;
-  technology: string | null;
-  responsibility: string;
+  description: string;
   satisfies: string[];
-  confidence: number;
 }
 
-export interface Relation {
+export interface ExternalSystem {
+  id: string;
+  name: string;
+  description: string;
+  satisfies: string[];
+}
+
+export interface Container {
+  id: string;
+  name: string;
+  type: ContainerType;
+  technology: string;
+  description: string;
+  satisfies: string[];
+}
+
+export interface Interface {
+  id: string;
+  name: string;
+  operations: string[];
+}
+
+export interface Component {
+  id: string;
+  container_id: string;
+  name: string;
+  technology: string;
+  description: string;
+  provides: Interface[];
+  satisfies: string[];
+}
+
+export interface Relationship {
   id: string;
   source: string;
   target: string;
   description: string;
-  protocol: string | null;
-  operation?: "calls" | "reads" | "writes" | "reads_writes" | "publishes" | "consumes";
+  technology: string | null;
+  operation: "calls" | "reads" | "writes" | "reads_writes" | "publishes" | "consumes";
+  interface_id?: string | null;
   satisfies: string[];
 }
 
 export interface Fulfilment {
   obligation_id: string;
   element_ids: string[];
-  relation_ids: string[];
+  relationship_ids: string[];
   explanation: string;
+}
+
+export interface Requirement {
+  id: string;
+  text: string;
+  kind: "functional" | "non_functional";
+}
+
+export interface C4Model {
+  system_name: string;
+  system_description: string;
+  requirements: Requirement[];
+  people: Person[];
+  external_systems: ExternalSystem[];
+  containers: Container[];
+  components: Component[];
+  relationships: Relationship[];
+  unresolved: { requirement_id: string; reason: string }[];
+  fulfilments: Fulfilment[];
 }
 
 export interface Obligation {
@@ -42,6 +108,7 @@ export interface RequirementsAnalysis {
   system_description: string;
   requirements: Requirement[];
   actors: string[];
+  external_systems: string[];
   data_classes: { name: string; requirement_ids: string[]; characteristics: string; personal_data: boolean }[];
   obligations: Obligation[];
   ambiguities: { requirement_id: string; issue: string; assumption: string }[];
@@ -85,26 +152,12 @@ export interface Judgement {
   missing: number;
   total: number;
   checks: ObligationCheck[];
+  notation_checks: { item: string; passed: boolean; note: string }[];
+  notation_score: number;
   unjustified_elements: string[];
   illogical_connections: string[];
   obligations_from: string;
   judge_model: string;
-}
-
-export interface Requirement {
-  id: string;
-  text: string;
-  kind: "functional" | "non_functional";
-}
-
-export interface ArchitectureModel {
-  system_name: string;
-  system_description: string;
-  requirements: Requirement[];
-  elements: ArchElement[];
-  relations: Relation[];
-  unresolved: { requirement_id: string; reason: string }[];
-  fulfilments?: Fulfilment[];
 }
 
 export interface ValidationIssue {
@@ -124,12 +177,36 @@ export interface Coverage {
 }
 
 export interface DiagramStats {
+  people: number;
+  external_systems: number;
+  containers: number;
+  components: number;
+  interfaces: number;
+  relationships: number;
   elements: number;
-  relations: number;
   traced_elements: number;
-  datastore_nodes: number;
+  datastore_containers: number;
   datastore_technologies: string[];
   basis: string;
+}
+
+export interface NotationScore {
+  items: { item: string; passed: boolean; detail: string }[];
+  passed: number;
+  total: number;
+  percent: number;
+}
+
+export type ViewKind = "context" | "container" | "component" | "uml" | "baseline";
+
+export interface DiagramView {
+  id: string;
+  kind: ViewKind;
+  title: string;
+  scope_id: string | null;
+  puml: string;
+  svg: string | null;
+  error: string | null;
 }
 
 export interface GenerateResult {
@@ -138,19 +215,20 @@ export interface GenerateResult {
   mode: Mode;
   llm_model: string;
   requirements_text: string;
-  model: ArchitectureModel | null;
-  mermaid: string;
-  node_ids: Record<string, string>;
+  model: C4Model | null;
+  views: DiagramView[];
   validation_errors: ValidationIssue[];
   validation_history: { attempt: number; error_count: number; warning_count?: number; errors: ValidationIssue[] }[];
   coverage: Coverage;
   stats: DiagramStats;
+  notation: NotationScore;
   timings: { total_ms: number; nodes: { node: string; ms: number }[] };
   llm_calls: number;
   raw_llm_response: string;
   analysis?: RequirementsAnalysis | null;
   review?: CriticReport | null;
   review_history?: ReviewRound[];
+  skipped_steps?: string[];
   judgement?: Judgement | null;
 }
 
@@ -172,6 +250,7 @@ export interface ProjectSummary {
   system_name: string;
   coverage_percent: number;
   error_count: number;
+  legacy?: boolean;
 }
 
 export interface Health {
@@ -251,7 +330,7 @@ async function generateStream(
 
 export const DEMO = import.meta.env.VITE_DEMO === "true";
 const DEMO_MESSAGE =
-  "This is the public demo: it replays saved real runs for the two built-in samples. " +
+  "This is the public demo: it replays saved real runs for the four built-in samples. " +
   "To generate from your own requirements, run ArchDraft locally (see the README).";
 
 let demoRuns: Promise<GenerateResult[]> | null = null;
@@ -259,7 +338,8 @@ let demoRuns: Promise<GenerateResult[]> | null = null;
 function loadDemoRuns(): Promise<GenerateResult[]> {
   demoRuns ??= fetch(`${import.meta.env.BASE_URL}demo/runs.json`).then((r) => {
     if (!r.ok) throw new Error("The demo data could not be loaded.");
-    return r.json() as Promise<GenerateResult[]>;
+    // Runs from older ArchDraft versions (one flat diagram, no C4 views) cannot be shown.
+    return (r.json() as Promise<GenerateResult[]>).then((runs) => runs.filter((run) => Array.isArray(run.views)));
   });
   return demoRuns;
 }

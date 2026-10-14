@@ -14,12 +14,13 @@ type Mode = "pipeline" | "baseline"; // the two result slots shown in the UI
 interface Slot {
   result: GenerateResult | null;
   running: boolean;
+  queued: boolean; // waiting for the other run to finish before it starts
   error: string | null;
   renders: boolean | null;
   steps: StepEvent[];
 }
 
-const EMPTY: Slot = { result: null, running: false, error: null, renders: null, steps: [] };
+const EMPTY: Slot = { result: null, running: false, queued: false, error: null, renders: null, steps: [] };
 
 function slotFor(mode: GenerateResult["mode"]): Mode {
   return mode === "baseline" ? "baseline" : "pipeline";
@@ -97,7 +98,15 @@ export default function App() {
     setHighlight(null);
     // Clear the other mode too, so an old result is never compared with a new input.
     setSlots({ pipeline: EMPTY, baseline: EMPTY });
-    modesFor(view).forEach((mode) => void run(mode, input));
+    void runInOrder(modesFor(view), input);
+  }
+
+  // ArchDraft first, then the baseline: run together they compete for the same Gemini quota and
+  // both slow down.
+  async function runInOrder(modes: Mode[], input: string) {
+    const ordered = (["pipeline", "baseline"] as Mode[]).filter((m) => modes.includes(m));
+    ordered.slice(1).forEach((mode) => patchSlot(mode, { ...EMPTY, queued: true }));
+    for (const mode of ordered) await run(mode, input);
   }
 
   // The toggle re-runs the *same input* in the mode that is missing.
@@ -105,10 +114,11 @@ export default function App() {
     setView(next);
     const reference = slots.pipeline.result?.requirements_text ?? slots.baseline.result?.requirements_text;
     if (!reference) return;
-    for (const mode of modesFor(next)) {
+    const missing = modesFor(next).filter((mode) => {
       const slot = slots[mode];
-      if (!slot.running && slot.result?.requirements_text !== reference) void run(mode, reference);
-    }
+      return !slot.running && !slot.queued && slot.result?.requirements_text !== reference;
+    });
+    void runInOrder(missing, reference);
   }
 
   async function openProject(id: string) {
@@ -128,7 +138,7 @@ export default function App() {
 
   const pipeline = slots.pipeline;
   const baseline = slots.baseline;
-  const running = pipeline.running || baseline.running;
+  const running = pipeline.running || baseline.running || pipeline.queued || baseline.queued;
   const counts = useMemo(() => countRequirements(text), [text]);
 
   const selectElement = useCallback((id: string | null) => {
@@ -170,7 +180,7 @@ export default function App() {
       <header className="topbar">
         <div>
           <h1>ArchDraft</h1>
-          <p className="muted small">Requirements in, architecture out, with every box traced to the requirement behind it.</p>
+          <p className="muted small">Requirements in, component diagram out, with every component traced to the requirement behind it.</p>
         </div>
         <p className="muted small">
           {health ? (
@@ -186,12 +196,10 @@ export default function App() {
       {backendError && <div className="banner error">{backendError}</div>}
       {DEMO && (
         <div className="banner">
-          <strong>Public demo.</strong> These are real runs that Gemini produced for the two built-in samples; pick a
+          <strong>Public demo.</strong> These are real runs that Gemini produced for the four built-in samples; pick a
           sample and click Generate to replay one, or try <em>Side by side</em> for the comparison with a naive
           single prompt. Generating from your own requirements needs the backend and a Gemini API key:{" "}
-          <a href="https://github.com/Basamismaeel/archdraft#run-it-in-five-minutes">run it locally</a>. The runs
-          shown were made before the analyst and critic agents were added, so the Obligations, Review and Questions
-          tabs are empty here.
+          <a href="https://github.com/Basamismaeel/archdraft#run-it">run it locally</a>.
         </div>
       )}
       {!DEMO && health && !health.credentials && (
@@ -251,6 +259,7 @@ export default function App() {
                 <option key={p.id} value={p.id}>
                   {new Date(p.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} ·{" "}
                   {p.mode === "baseline" ? "baseline" : p.system_name} · {p.coverage_percent}%
+                  {p.legacy ? " · older version" : ""}
                 </option>
               ))}
             </select>
@@ -282,24 +291,28 @@ export default function App() {
             {showBaseline && (
               <DiagramPanel
                 title="Baseline"
-                subtitle="One naive prompt asking for a Mermaid diagram"
-                source={baseline.result?.mermaid ?? null}
-                nodeIds={{}}
+                subtitle="One naive prompt asking for a PlantUML component diagram"
+                views={baseline.result?.views ?? []}
+                model={null}
                 selected={null}
                 highlighted={null}
                 running={baseline.running}
                 runningView={<Progress steps={baseline.steps} title="Asking the naive baseline" />}
                 error={baseline.error}
-                emptyHint="Generate to see what a single naive prompt produces for the same requirements."
+                emptyHint={
+                  baseline.queued
+                    ? "Starts as soon as ArchDraft finishes, so the two runs do not compete for Gemini quota."
+                    : "Generate to see what a single naive prompt produces for the same requirements."
+                }
                 onRenderStatus={baselineRendered}
               />
             )}
             {showPipeline && (
               <DiagramPanel
                 title={pipeline.result?.model?.system_name ?? "ArchDraft"}
-                subtitle="ADK pipeline · validated · every element traced"
-                source={pipeline.result?.mermaid ?? null}
-                nodeIds={pipeline.result?.node_ids ?? {}}
+                subtitle="Component diagram · C4 notation and UML 2 notation, with the System Context and Container views as context"
+                views={pipeline.result?.views ?? []}
+                model={pipeline.result?.model ?? null}
                 selected={selected}
                 highlighted={highlight?.elementIds ?? null}
                 running={pipeline.running}

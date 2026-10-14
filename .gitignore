@@ -13,9 +13,13 @@ node_modules/
 frontend/dist/
 
 # Local tooling
+backend/tools/
 .claude/
 
 # Generated results (keep the folder, not the runs)
 data/*.json
 
 .DS_Store
+
+# TypeScript incremental build cache
+*.tsbuildinfo

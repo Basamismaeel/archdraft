@@ -1,0 +1,16 @@
+# Internet Banking System
+
+A bank wants its personal customers to manage their accounts online, from a web browser and from a mobile app.
+
+## Functional requirements
+FR-01: Customers can view a summary of all their bank accounts and the current balances.
+FR-02: Customers can view the recent transactions of each account.
+FR-03: Customers can make payments from their accounts.
+FR-04: Customers sign in with a username and password.
+FR-05: Customers can reset a forgotten password through a single-use link sent to them by e-mail.
+FR-06: Customers can use the same banking functions from a web browser and from a mobile app.
+
+## Non-functional requirements
+NFR-01: Core banking data (customers, accounts and transactions) stays in the bank's existing mainframe banking system; the new system reads and updates it only through the mainframe's interface.
+NFR-02: E-mails to customers are sent through the bank's existing Microsoft Exchange e-mail system.
+NFR-03: The system keeps its own user registration data, hashed credentials and access logs in its own database, separate from the mainframe.

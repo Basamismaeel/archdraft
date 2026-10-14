@@ -1,21 +1,29 @@
 # ArchDraft
 
-ArchDraft turns software requirements into a C4-style architecture diagram, and every box and arrow in the diagram carries the IDs of the requirements that justify it. Three cooperating agents do the work:
-- An **analyst** turns the requirements into checkable *design obligations*, for example "every store holding personal data has an erasure path".
-- An **architect** designs against those obligations.
-- A **critic** checks each obligation against the actual boxes and arrows and sends the design back once for revision.
+ArchDraft turns software requirements into a **component diagram** of the system and draws it with **PlantUML**, in two notations:
 
-Deterministic rules catch structural mistakes in between. Anything that is still wrong is shown in red, not hidden.
+- the **C4 Component diagram** ([c4model.com](https://c4model.com/diagrams/component)) for each application: its controllers, services, repositories and gateways, the neighbouring applications and data stores, and the people and external systems that use them;
+- the **UML 2 component diagram** for each application («subsystem»): its «component» parts with the interfaces they provide (lollipops) and require (sockets), ports and «delegate» connectors where an interface is offered across the subsystem boundary, plus one diagram of all subsystems as black boxes.
 
-It is built on **Google's Agent Development Kit (ADK) 2.11** with Gemini. The UI runs the same requirements through a naive one-prompt baseline, side by side. An independent judge grades both against the same obligations, so each improvement can be measured.
+To get there it follows the C4 method, so the same model also gives the two supporting views: the **System Context** (the system, its users and the external systems around it) and the **Containers** (the applications and data stores the components live in, with technologies and protocols).
 
-**Live demo:** <https://basamismaeel.github.io/archdraft/> replays real Gemini runs saved from ArchDraft, including the side-by-side comparison with a naive single prompt. It has no backend and no API key, so it cannot generate from new requirements: run it locally for that (below).
+All diagrams are views of **one model**, so names and relationships agree across levels: the validator checks that every arrow on the System Context and Container diagrams is backed by the level below, and that each has its own label. Every element and relationship in the model records which requirements make it necessary. The diagrams themselves stay textbook-clean; click any element to see its requirements.
+
+It is built on **Google's Agent Development Kit (ADK) 2.11** with Gemini. Five agents work towards the component diagram in turn, and deterministic rules check the result against the C4 abstractions, the C4 notation rules and the requirements. An independent judge grades ArchDraft and a naive one-prompt baseline against the same design obligations, so each improvement can be measured.
+
+**Live demo:** <https://basamismaeel.github.io/archdraft/> replays real Gemini runs saved from ArchDraft. It has no backend and no API key, so it cannot generate from new requirements: run it locally for that (below).
 
 ---
 
-## Run it in five minutes
+## Run it
 
-You need **Python 3.11+**, **Node.js 20+** and a **Gemini API key** (free from <https://aistudio.google.com/apikey>). No Google Cloud project is needed.
+You need:
+- **Python 3.11+**
+- **Node.js 20+**
+- **Java 11+** (it draws the diagrams)
+- a **Gemini API key** (free from <https://aistudio.google.com/apikey>)
+
+No Google Cloud project is needed.
 
 ### One-time setup
 
@@ -27,6 +35,7 @@ cp .env.example .env          # then open .env and paste your key after GOOGLE_A
 cd backend
 python3 -m venv .venv         # python3 must be 3.11 or newer: check with python3 --version
 .venv/bin/pip install -e ".[dev]"
+.venv/bin/python scripts/setup_plantuml.py     # downloads PlantUML 1.2026.8 and checks its SHA-256
 ```
 
 ```bash
@@ -34,7 +43,7 @@ cd frontend
 npm install
 ```
 
-On Windows use `.venv\Scripts\pip` and `.venv\Scripts\uvicorn` instead of `.venv/bin/...`.
+On Windows use `.venv\Scripts\...` instead of `.venv/bin/...`. Graphviz is not needed: ArchDraft uses PlantUML's built-in layout engine, so diagrams look the same on every machine. Set `PLANTUML_LAYOUT=dot` to use an installed Graphviz instead.
 
 ### Run (two terminals)
 
@@ -50,31 +59,29 @@ Open <http://localhost:5173>.
 
 ### Use it
 
-1. Pick **Car Sales Marketplace** from the sample list (or paste your own requirements; number them `FR-01`, `NFR-01` … to keep your IDs).
-2. Click **Generate**. The panel shows each agent as it finishes. A large requirement set takes 1–4 minutes.
-3. Click any box in the diagram. The inspector shows its technology and responsibility, the full text of every requirement it satisfies, the obligations it fulfils, and any problems found with it.
-4. With nothing selected, the inspector has four tabs:
-   - **Requirements**: click one to highlight the elements that satisfy it.
-   - **Obligations**: each one with the critic's verdict (met, partial or missing); click one to highlight the parts that fulfil it.
-   - **Review**: the critic's findings, before and after the revision.
-   - **Questions**: ambiguities to raise with the client, with the assumption the design makes.
-5. The report strip under the diagram shows citation coverage, obligations met, validation errors and warnings, and which pipeline nodes ran and how long each took.
-6. Switch the toggle to **Side by side**. The same input is re-run through the naive baseline. Click **Grade both with an independent judge** to score both diagrams against the same obligations.
+1. Pick a sample (**Car Sales Marketplace**, **Library Management System**), or paste your own requirements. Number them `FR-01`, `NFR-01` … to keep your IDs.
+2. Click **Generate**. The panel shows each agent as it finishes; a run takes 2–5 minutes.
+3. Choose the notation with **C4 model** / **UML 2**, then the diagram with the tabs: **System Context**, **Container**, **Component: \<container\>** (one per application) in C4; **Whole system** and one tab per application container in UML. Switching notation keeps the scope (Container ↔ UML whole system, Component: API ↔ UML: API). Use **.puml** and **.svg** to download the PlantUML source or the drawing.
+4. Click any element. The inspector shows:
+   - its C4 type
+   - its technology and responsibility
+   - the full text of every requirement it satisfies
+   - its provided interfaces (for components) or its components (for containers)
+   - its relationships, and any problems found
+5. With nothing selected, the inspector has four tabs:
+   - **Requirements**: click one to highlight its elements. On the Container view, its components light up their container.
+   - **Obligations**: each one with the critic's verdict.
+   - **Review**: the critic's findings.
+   - **Questions**: ambiguities to raise with the client.
+6. The report strip shows:
+   - requirement coverage
+   - obligations met
+   - the C4 notation checklist
+   - validation errors and warnings
+   - each pipeline step and how long it took
+7. **Side by side** runs the same requirements through a naive one-prompt baseline ("create a UML component diagram in PlantUML"). **Grade both with an independent judge** scores the two against the same design obligations and the C4 checklist.
 
-Every run is saved to `data/` and can be reopened from **Previous runs**. That is also the fallback if the API is slow during a demo.
-
----
-
-## What this proves
-
-- **Traceability is enforced, not hoped for.** The model must return a typed JSON model (ADK structured output), and every element and relation in it carries `satisfies: [requirement IDs]`.
-- **Citations are not enough, so the design is checked.** v1 showed that a model can cite a requirement on a box without designing anything for it. In one run, GDPR erasure was "covered" by citation while no component could delete anything. v2 therefore checks the design itself:
-  - The analyst writes concrete obligations, and the architect must record how each one is fulfilled.
-  - Deterministic rules check that every datastore is written to, every obligation is addressed by real elements and relations, and no requirement is cited everywhere.
-  - The critic judges each obligation by the boxes and arrows, not by the claims.
-- **Failures are visible.** Rule errors go back to the architect once, and critic findings go back once. Whatever is still wrong is shown in red in the diagram and listed in the report.
-- **The diagram can't have broken syntax.** The LLM never writes diagram code. Python renders Mermaid from the validated model (`backend/archdraft/render/mermaid.py`). Asynchronous flows (publish and consume) are drawn dashed.
-- **Improvements are measured, not asserted.** `backend/scripts/evaluate.py` runs the baseline, v1 (one agent) and v2 (three agents) several times on the same requirements. An independent judge prompt grades all three against the same obligations, and the script writes averaged results to `docs/evaluation.md`.
+Every run is saved to `data/` and can be reopened from **Previous runs**. Runs from older ArchDraft versions are listed as "older version" and cannot be opened.
 
 ---
 
@@ -82,62 +89,97 @@ Every run is saved to `data/` and can be reopened from **Previous runs**. That i
 
 ```
 requirements
-  -> prepare_input                        (code)
-  -> requirements_analyst                 (Gemini)  data classes, design obligations, open questions
-  -> requirements_to_architecture         (Gemini)  components, stores, flows, one fulfilment per obligation
-  -> validate_architecture                (code)    11 rules
-       REPAIR (once per round) ----------> back to the architect with the errors
-       REVIEW -> architecture_critic      (Gemini)  met / partial / missing per obligation, findings
-                   REVISE (once) --------> back to the architect with the findings
-                   ACCEPT -> render_diagram (code)  Mermaid, requirement IDs on every node
+  -> requirements_analyst   (Gemini)  actors, external systems, data classes, design obligations, open questions
+  -> system_decomposer    (Gemini)  C4 levels 1-2: people, external systems, containers, their relationships
+  -> component_designer     (Gemini)  C4 level 3: components + provided interfaces inside every application
+                                      container, their relationships, one fulfilment per obligation
+  -> merge_model            (code)    one hierarchical C4 model
+  -> validate_model         (code)    C4 abstraction, notation and traceability rules
+       REPAIR (once per round) -> component_reviser (Gemini) -> validate again
+       REVIEW -> component_reviewer (Gemini): obligations + C4 review checklist
+                   REVISE (once) -> component_reviser -> validate -> critic again
+                   ACCEPT -> render_views (code): C4-PlantUML + UML PlantUML -> SVG with local PlantUML
 ```
 
-It's an ADK graph `Workflow` with three LLM agents and deterministic nodes for everything that can be checked by code.
+It's an ADK graph `Workflow`: LLM agents for judgement, deterministic nodes for everything code can check or draw. The LLM never writes diagram syntax.
 
-| Agent Garden role (from the project brief) | In ArchDraft | Where |
-|---|---|---|
-| Requirements Analyst | LLM agent | `requirements_analyst`, `prompts/requirements_analyst.md` |
-| Constraint & Compliance Validator | Deterministic rules **and** an LLM critic | `validate_architecture` → `validation/rules.py`; `architecture_critic` |
-| Component Decomposition & Synthesizer | LLM agent | `requirements_to_architecture` |
-| Diagram Code Generation | Deterministic node | `render_diagram` → `render/mermaid.py` |
+The model holds relationships at three levels: **System Context** (a person or external system and the software system as a whole, id `system`), **Container**, and **Component**. `backend/archdraft/c4/views.py` derives each view from the model with **implied relationships**: a component's call to the database becomes "API → Database" on the Container diagram, labelled by the explicit API → Database relationship. `backend/archdraft/render/plantuml.py` writes the PlantUML.
 
-The 11 rules:
-1. Relation endpoints exist.
-2. No isolated elements.
-3. Every element and relation cites a requirement.
-4. Cited IDs exist.
-5. Every requirement is cited or listed as unresolved.
-6. Element IDs are unique.
-7. No requirement from the input is dropped.
-8. Every datastore is written to.
-9. Every obligation is addressed by real parts.
-10. Fulfilments name only parts that exist.
-11. (warning) No blanket citations.
+**C4 rules the model must satisfy** (`backend/archdraft/validation/rules.py`; errors trigger a repair round):
 
-The baseline is a separate ADK workflow with one naive prompt ("create a diagram, return Mermaid"). `single_agent` mode keeps the v1 graph, the architect alone with the rules, for before/after evaluation.
+- **Abstractions:**
+  - IDs are unique, and relationship endpoints exist (`system` only next to a person or external system).
+  - Components live only inside application containers, never inside data stores.
+  - Every API and worker container is decomposed into components.
+  - Each queue or topic is its own container: a container named like a whole broker or bus gets a warning.
+- **Consistent levels** (c4model.com: model first, then views):
+  - Every way a person or external system interacts with the system has a System Context relationship in that direction, and every System Context relationship is backed by container-level ones.
+  - Every arrow that component relationships imply between containers has an explicit container-level relationship, and every container-level relationship into or out of a decomposed container is carried by one of its components.
+- **Notation** (from c4model.com's notation rules and review checklist):
+  - Every element has a description.
+  - Every container and component has one concrete technology.
+  - Every relationship has a specific label: "Uses", "Calls" and similar are rejected.
+  - Every relationship that crosses a process boundary states its protocol.
+- **Data flows:**
+  - Every data store is written to.
+  - Every queue or topic has a publisher and a consumer.
+  - Interfaces referenced by a relationship are provided by its target.
+- **Traceability:**
+  - Every element and relationship cites a requirement, and cited IDs exist.
+  - Every requirement is cited or explained as unresolved, and none is dropped from the input.
+  - Every design obligation is addressed by real elements, and fulfilments name only parts that exist.
+- **Warnings** (never block): isolated elements, applications without components that may reasonably have none (a static web app, a client app), a technology given as alternatives ("X / Y"), blanket citations.
+
+| Agent Garden role (from the project brief) | In ArchDraft |
+|---|---|
+| Requirements Analyst | `requirements_analyst` |
+| Component Decomposition & Synthesizer | `system_decomposer` (C4 levels 1–2) and `component_designer` (level 3) |
+| Constraint & Compliance Validator | deterministic `validate_model` **and** the `component_reviewer` agent |
+| Diagram Code Generation | deterministic `render_views` → `render/plantuml.py` → local PlantUML |
+
+**Modes** for comparison:
+- `single_agent` is v1: one architect call produces the whole C4 model, then validation and repair.
+- `baseline` is one naive prompt that writes PlantUML directly, rendered with the same local PlantUML.
+
+---
+
+## What this proves
+
+- **Correct C4 abstractions, not boxes and lines.** The model has the C4 hierarchy (system, containers, components), the prompts teach the C4 definitions, and the rules enforce them. For example, a component in a database or a message broker drawn as one container is caught by code, not left to the model.
+- **Notation that passes the C4 review checklist.** Every diagram has:
+  - a title stating its type and scope
+  - a generated legend
+  - typed elements, each with a description and a technology
+  - specific relationship labels, with protocols between processes
+
+  `metrics.notation_checklist` scores this mechanically for ArchDraft and the baseline alike.
+- **Real UML component notation.** PlantUML draws «component» icons, provided interfaces (lollipops) and required interfaces (sockets) joined ball-and-socket, dependencies, ports and delegation, as in UML 2 and the GeeksforGeeks reference. One diagram per container keeps each one readable.
+- **Traceability that the design must honour.** Citations alone are not trusted. The analyst writes checkable obligations, the rules check that each is fulfilled by real parts, and the critic judges the design rather than its claims.
+- **Measured, not asserted.** `backend/scripts/evaluate.py` runs the baseline, v1 (single agent) and v2 (full pipeline) several times on the same requirements. An independent judge grades all three against the same obligations and the C4 checklist, and the averages go to `docs/evaluation.md`.
 
 ---
 
 ## Why ADK
 
 - **Version:** `google-adk==2.11.0`, pinned in `backend/pyproject.toml`, running locally against the Gemini API with an API key.
-- **Pipeline root:** `archdraft_pipeline`, an ADK 2.x **graph `Workflow`**, defined in `backend/archdraft/agents/pipeline.py` and exposed as `root_agent` in `backend/archdraft/agents/agent.py`. The original plan named a `SequentialAgent`. ADK 2.0 (GA May 2026) made graph workflows the primary way to compose agents. They let plain Python functions run as nodes next to LLM agents, and they support conditional routing, which the repair loop needs. A `SequentialAgent` can only chain agents, so the validator and renderer would have had to be hidden inside callbacks.
-- **How agents attach:** each agent is a node in the `edges` list of `build_pipeline()`. Adding the analyst and the critic in v2 changed no runner, API or frontend code apart from new UI panels. Built so far:
-  1. `requirements_analyst` (v2): data classes, obligations, ambiguities.
-  2. `architecture_critic` (v2): checks every obligation and every relation against the design; one revision round.
-
-  Planned next:
-
-  3. `datastore_advisor`: proposes the store for each data class before the architect designs. This targets the one-database-for-everything defect directly.
-  4. `views_generator`: derives a C4 component view and a deployment view from the validated model.
-  5. `adr_writer`: writes one architecture decision record per significant choice, citing its requirements.
-- **Moving to Agent Engine is one configuration change:** in `.env`, set `GOOGLE_GENAI_USE_ENTERPRISE=TRUE` plus `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` (instead of `GOOGLE_API_KEY`). The model client then goes through Vertex AI, and the agent code stays the same. Deploying is then one command. `--extra_packages` ships the shared `archdraft` package (schema, validator, renderer) along with the agent folder:
-
-  ```bash
-  cd backend && .venv/bin/adk deploy agent_engine --project=$PROJECT_ID --region=$LOCATION_ID --extra_packages=archdraft archdraft/agents
-  ```
-
-  ArchDraft deliberately stays local: no Cloud project, no Vertex AI, no deployment. The deploy step has not been tried yet and needs a Google Cloud project with billing.
+- **Pipeline root:** `archdraft_pipeline`, an ADK 2.x **graph `Workflow`**, defined in `backend/archdraft/agents/pipeline.py` and exposed as `root_agent` in `backend/archdraft/agents/agent.py`.
+  - Graph workflows let plain Python functions (validation, merging, rendering) run as nodes next to LLM agents.
+  - They support the conditional routing that the repair and revision loops need.
+- **Reliability:**
+  - An overloaded primary model (503/429) hands the call straight to the models listed in `GEMINI_FALLBACK_MODEL`, each with one quick retry.
+  - If every model is still overloaded, ADK re-runs the whole agent node once (`RetryConfig`).
+- **Speed (a run aims for 2–3 minutes):**
+  - Agents think at `GEMINI_THINKING_LEVEL` (default `low`).
+  - The critic always reviews the model. A repair or revision round rewrites the whole model, so it only runs when it should still finish inside `ARCHDRAFT_TIME_BUDGET_S` (default 150 s, estimated from how long the component designer took). A skipped round is listed in the run's review tab.
+  - In side-by-side view the baseline starts after ArchDraft finishes, so the two runs don't compete for quota.
+- **How agents attach:** each agent is a node in the `edges` list of `build_pipeline()`. Planned next:
+  - `deployment_designer`: a C4 deployment diagram per environment.
+  - `dynamic_view_designer`: C4 dynamic diagrams for the key use cases.
+  - `adr_writer`: one architecture decision record per significant choice, citing its requirements.
+- **Moving to Agent Engine is one configuration change:**
+  - In `.env`, set `GOOGLE_GENAI_USE_ENTERPRISE=TRUE` plus `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`, instead of `GOOGLE_API_KEY`.
+  - Then deploy with `adk deploy agent_engine --project=$PROJECT_ID --region=$LOCATION_ID --extra_packages=archdraft archdraft/agents`, run from `backend/`.
+  - This has not been tried; it needs a Google Cloud project with billing.
 
 ### Debugging the agent on its own
 
@@ -145,45 +187,48 @@ The baseline is a separate ADK workflow with one naive prompt ("create a diagram
 cd backend && .venv/bin/adk web archdraft/agents
 ```
 
-This opens ADK's dev UI on port 8000, so stop the API first. Paste requirements into the chat and watch each node's events and state.
+This opens ADK's dev UI on port 8000, so stop the API first.
 
 ---
 
 ## Project layout
 
 ```
-.env.example               copy to .env; holds GOOGLE_API_KEY and GEMINI_MODEL
-samples/                   library.txt (10 FR + 4 NFR), car_sales.txt (20 FR + 13 NFR)
-data/                      saved runs (gitignored)
+.env.example                    copy to .env; GOOGLE_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODEL
+samples/                        library.txt (10 FR + 4 NFR), car_sales.txt (20 FR + 13 NFR)
+data/                           saved runs (gitignored)
 backend/
   archdraft/
-    schema.py              the canonical ArchitectureModel: the contract between everything
-    agents/
-      pipeline.py          the ADK graphs: v2 pipeline, v1 single agent, baseline, judge
-      agent.py             root_agent for `adk web` / `adk deploy`
-      prompts/             one Markdown file per agent; edit these, no code change needed
-    validation/rules.py    the 11 deterministic checks
-    render/mermaid.py      model → Mermaid, with requirement IDs on nodes and red flags
-    metrics.py             coverage and comparison numbers
-    service.py             runs a workflow, streams progress, builds the response, runs the judge
-    api.py                 FastAPI endpoints
-    storage.py             JSON files in data/
-  scripts/generate.py      run any mode from the command line (no UI)
-  scripts/evaluate.py      baseline vs v1 vs v2, judged and averaged -> docs/evaluation.md
-  tests/                   pytest; no test calls a live API
-frontend/                  React + TypeScript + Vite, plain CSS, mermaid
+    schema.py                   the C4 model (people, systems, containers, components, interfaces,
+                                relationships) and the analysis / review / judge schemas
+    c4/views.py                 System Context, Container and Component views; implied relationships
+    render/plantuml.py          views -> C4-PlantUML; model -> UML component diagrams
+    render/svg.py               PlantUML -> SVG with the local jar, sandboxed
+    agents/pipeline.py          the ADK graphs: full pipeline, single agent, baseline, judge
+    agents/prompts/             one Markdown file per agent; edit these, no code change needed
+    validation/rules.py         the C4 and traceability rules
+    metrics.py                  coverage, model stats, C4 notation checklist, baseline parsing
+    service.py, api.py, storage.py
+  scripts/setup_plantuml.py     installs the pinned PlantUML jar into backend/tools/ (gitignored)
+  scripts/generate.py           run any mode from the command line
+  scripts/evaluate.py           baseline vs v1 vs v2, judged and averaged -> docs/evaluation.md
+  tests/                        pytest; no test calls a live API (c4_fixtures.py: the C4 "Internet
+                                Banking System" example as a model)
+frontend/                       React + TypeScript + Vite; SVG viewer with C4 view tabs
 ```
 
-### Editing the prompt
+### Editing the prompts
 
-Each agent's instructions live in `backend/archdraft/agents/prompts/`:
+`backend/archdraft/agents/prompts/` holds one file per agent:
 - `requirements_analyst.md`
-- `requirements_to_architecture.md`
-- `architecture_critic.md`
+- `system_decomposer.md`
+- `component_designer.md`
+- `component_reviser.md`
+- `component_reviewer.md`
 - `judge.md`
 - `baseline.md`
 
-The files are read on every model call, so edits take effect on the next **Generate** without a restart.
+The single-agent mode uses the container and component prompts together. The files are read on every model call, so edits take effect without a restart.
 
 ### Command line
 
@@ -191,8 +236,7 @@ The files are read on every model call, so edits take effect on the next **Gener
 cd backend
 .venv/bin/python scripts/generate.py ../samples/car_sales.txt
 .venv/bin/python scripts/generate.py ../samples/car_sales.txt --mode baseline
-.venv/bin/python scripts/generate.py ../samples/library.txt --mode single_agent --json
-.venv/bin/python scripts/evaluate.py --runs 3          # takes a while: ~9 runs per sample
+.venv/bin/python scripts/evaluate.py --runs 3          # many Gemini calls; see Known limits
 ```
 
 ### Tests and lint
@@ -205,31 +249,38 @@ cd backend && .venv/bin/pytest && .venv/bin/ruff check . && .venv/bin/ruff forma
 cd frontend && npm run build
 ```
 
-The test suite covers every validation rule and the Mermaid renderer against hand-written fixtures. It also runs the real ADK graphs end to end with a stub model that answers as whichever agent is asking. That exercises the analyst → architect → validator → critic flow, the repair and revision rounds, the streaming endpoint, the baseline and the judge, all without network access.
+What the tests cover:
+- Every validation rule.
+- The views and implied relationships.
+- The PlantUML generation, against the C4 "Internet Banking System" example.
+- The full ADK graph end to end, with a stub model answering as each agent: repair and revision rounds, single-agent mode, baseline, judge, retry recovery, rendering without Java.
+- Rendering with the real PlantUML jar, including that the sandbox blocks file includes. These tests are skipped when the jar isn't installed.
 
 ### API
 
 | Method | Path | Returns |
 |---|---|---|
-| `POST` | `/api/generate` | body `{requirements_text, mode: "pipeline" \| "single_agent" \| "baseline"}` → `{model, mermaid, validation_errors, coverage, analysis, review, timings, …}` |
+| `POST` | `/api/generate` | body `{requirements_text, mode: "pipeline" \| "single_agent" \| "baseline"}` → `{model, views[{id, kind, title, scope_id, puml, svg, error}], validation_errors, coverage, notation, analysis, review, timings, …}` |
 | `POST` | `/api/generate/stream` | same body; streams one JSON line per finished node, then the result |
 | `POST` | `/api/judge` | body `{project_ids: [...]}` → independent judge grades for saved runs of the same requirements |
-| `GET` | `/api/samples` | the built-in requirement sets |
-| `GET` | `/api/projects` | saved runs, newest first |
-| `GET` | `/api/projects/{id}` | one saved run |
-| `GET` | `/api/health` | ADK version, configured model, whether a key is present |
+| `GET` | `/api/samples`, `/api/projects`, `/api/projects/{id}`, `/api/health` | samples, saved runs, one run, status |
 
 ---
 
 ## Public demo build
 
-`.github/workflows/pages.yml` builds the frontend with `VITE_DEMO=true` and publishes it to GitHub Pages on every push to `main`. In that build the API client reads `frontend/public/demo/runs.json` (real saved runs) and `samples.json` instead of calling a backend, and **Generate** replays the saved run that matches the chosen sample. To refresh the demo after new runs, copy the wanted files from `data/` into a list in `runs.json` and push. Never put an API key in the frontend: GitHub Pages is public.
+`.github/workflows/pages.yml` builds the frontend with `VITE_DEMO=true` and publishes it to GitHub Pages on every push to `main`.
+- **No backend:** the API client reads `frontend/public/demo/runs.json` instead. These are real saved runs, with their SVGs already rendered.
+- **Replay only:** **Generate** replays the saved run that matches the chosen sample.
+- **Refreshing:** copy wanted files from `data/` into the list in `runs.json`.
+- **After a diagram style change:** run `python scripts/redraw.py` in `backend/`. It redraws every saved run in `data/` and in `runs.json` from its stored C4 model, with no LLM calls. Locally, a saved run is also redrawn automatically when it is opened.
+- **Never put an API key in the frontend:** GitHub Pages is public.
 
 ## Known limits
 
-- The critic and the judge are LLMs grading LLM output. The judge uses a separate prompt and sees only the diagram, but single runs are still noisy, which is why `evaluate.py` averages repetitions and reports the spread.
-- **Free-tier quota:** the free Gemini tier allows 20 requests per model per day (checked 2026-10-06). One v2 run uses 3–7 requests, so expect 3–5 full runs per model per day. A full `evaluate.py` run needs a paid tier, or several days.
-- The full pipeline makes 3–7 model calls and takes 1–4 minutes. On the free Gemini tier, busy periods return "503 high demand"; ArchDraft retries and falls back to the models in `GEMINI_FALLBACK_MODEL`, but it cannot generate while every model is overloaded. Saved runs can always be reopened.
-- Baseline counts (elements, IDs, datastores) are read from free-text Mermaid by keyword and ID matching.
-- One level of detail: the deployable components, stores and external systems (what C4 calls the container level, named "component" here). There are no finer-grained or deployment views yet.
-- No authentication, database, Docker, CI or diagram editing. These are out of scope by design.
+- **AI checking AI:**
+  - The critic and the judge are LLMs grading LLM output; `evaluate.py` averages repetitions and reports the spread for that reason.
+  - The mechanical C4 checklist is exact for ArchDraft's own diagrams but heuristic for free-form baseline PlantUML.
+- **Free-tier quota:** the free Gemini tier allows about 20 requests per model per day, and a full run uses 4–8. A full `evaluate.py` run needs a paid tier, or several days.
+- **No deployment or dynamic diagrams yet,** and no code-level (C4 level 4) diagrams. The C4 model recommends against code-level diagrams for long-lived documentation anyway.
+- **Out of scope by design:** authentication, a database, Docker, CI and diagram editing.

@@ -151,7 +151,13 @@ def projects() -> list[storage.ProjectSummary]:
 
 @app.get("/api/projects/{project_id}")
 def project(project_id: str) -> dict[str, Any]:
-    data = storage.load(project_id)
+    data = service.load_saved(project_id)
     if data is None:
         raise HTTPException(status_code=404, detail=f"No project '{project_id}'.")
+    if storage.is_legacy(data):
+        raise HTTPException(
+            status_code=410,
+            detail="This run was made by an older ArchDraft version (one flat diagram) and "
+            "cannot be shown with the C4 views. Generate it again.",
+        )
     return data

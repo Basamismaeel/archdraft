@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from archdraft import service
 from archdraft.api import app
 from archdraft.config import ConfigError
-from tests.conftest import LIBRARY_REQUIREMENTS, StubLlm, stub_answers
+from tests.conftest import BANKING_REQUIREMENTS, StubLlm, stub_answers
 
 client = TestClient(app)
 
@@ -23,24 +23,65 @@ def test_generate_then_list_and_reload(monkeypatch: pytest.MonkeyPatch, tmp_data
     monkeypatch.setattr(service, "resolve_model", lambda: stub)
 
     response = client.post(
-        "/api/generate", json={"requirements_text": LIBRARY_REQUIREMENTS, "mode": "pipeline"}
+        "/api/generate", json={"requirements_text": BANKING_REQUIREMENTS, "mode": "pipeline"}
     )
     assert response.status_code == 200
     body = response.json()
-    for key in ("model", "mermaid", "validation_errors", "coverage", "timings", "raw_llm_response"):
+    for key in ("model", "views", "validation_errors", "coverage", "notation", "timings"):
         assert key in body
     assert body["coverage"] == {
-        "covered": 6,
-        "total": 6,
+        "covered": 5,
+        "total": 5,
         "percent": 100.0,
         "uncovered": [],
-        "basis": "requirements cited by at least one element or relation",
+        "basis": "requirements cited by at least one element or relationship",
     }
 
     listed = client.get("/api/projects").json()
     assert [p["id"] for p in listed] == [body["id"]]
     reloaded = client.get(f"/api/projects/{body['id']}").json()
-    assert reloaded["mermaid"] == body["mermaid"]
+    assert [v["puml"] for v in reloaded["views"]] == [v["puml"] for v in body["views"]]
+
+
+def test_saved_runs_are_redrawn_in_the_current_style_when_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
+) -> None:
+    import json
+
+    from archdraft.render.plantuml import DIAGRAM_STYLE_VERSION
+
+    stub = StubLlm(model="stub", responses=stub_answers())
+    monkeypatch.setattr(service, "resolve_model", lambda: stub)
+    body = client.post(
+        "/api/generate", json={"requirements_text": BANKING_REQUIREMENTS, "mode": "pipeline"}
+    ).json()
+    assert body["diagram_style"] == DIAGRAM_STYLE_VERSION
+
+    # Pretend the run was saved by an earlier version, with the diagrams drawn differently.
+    path = tmp_data_dir / f"{body['id']}.json"
+    saved = json.loads(path.read_text())
+    del saved["diagram_style"]
+    for view in saved["views"]:
+        view["puml"], view["svg"] = "@startuml\nold\n@enduml\n", "<svg>old</svg>"
+    path.write_text(json.dumps(saved))
+
+    reloaded = client.get(f"/api/projects/{body['id']}").json()
+    assert [v["puml"] for v in reloaded["views"]] == [v["puml"] for v in body["views"]]
+    assert reloaded["diagram_style"] == DIAGRAM_STYLE_VERSION
+    assert reloaded["model"] == body["model"]
+    assert json.loads(path.read_text())["diagram_style"] == DIAGRAM_STYLE_VERSION  # saved back
+
+
+def test_runs_from_older_versions_are_listed_but_refused(tmp_data_dir: Path) -> None:
+    import json
+
+    (tmp_data_dir / "old-run.json").write_text(
+        json.dumps({"created_at": "2026-10-06T05:00:00+00:00", "mode": "pipeline", "mermaid": "x"})
+    )
+    listed = client.get("/api/projects").json()
+    assert listed[0]["legacy"] is True
+    response = client.get("/api/projects/old-run")
+    assert response.status_code == 410 and "older ArchDraft" in response.json()["detail"]
 
 
 def test_missing_configuration_is_a_readable_503(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -66,12 +107,12 @@ def test_stream_reports_each_node_then_the_result(
     stub = StubLlm(model="stub", responses=stub_answers())
     monkeypatch.setattr(service, "resolve_model", lambda: stub)
     with client.stream(
-        "POST", "/api/generate/stream", json={"requirements_text": LIBRARY_REQUIREMENTS}
+        "POST", "/api/generate/stream", json={"requirements_text": BANKING_REQUIREMENTS}
     ) as response:
         lines = [json.loads(line) for line in response.iter_lines() if line]
     steps = [line["node"] for line in lines if line["type"] == "step"]
     assert steps[:2] == ["prepare_input", "requirements_analyst"]
-    assert steps[-1] == "render_diagram"
+    assert steps[-1] == "render_views"
     assert lines[-1]["type"] == "result"
     assert lines[-1]["result"]["review"]["obligation_checks"]
 

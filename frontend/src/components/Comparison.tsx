@@ -13,6 +13,11 @@ function yesNo(value: boolean | null): string {
   return value === null ? "…" : value ? "yes" : "no, syntax error";
 }
 
+function rendered(result: GenerateResult): string {
+  const ok = result.views.filter((v) => v.svg && !v.error).length;
+  return ok === result.views.length ? "all render" : `${ok} render`;
+}
+
 function grade(j: Judgement | null | undefined): string {
   return j ? `${j.score}% (${j.met} met, ${j.partial} partial, ${j.missing} missing)` : "–";
 }
@@ -40,13 +45,18 @@ export function Comparison({ baseline, pipeline, renders, onJudged }: Props) {
     ...(bj && pj
       ? ([
           ["Design obligations met (independent judge)", grade(bj), grade(pj)],
-          ["Boxes no requirement needs (judge)", String(bj.unjustified_elements.length), String(pj.unjustified_elements.length)],
+          ["C4 checklist (independent judge)", `${bj.notation_score}%`, `${pj.notation_score}%`],
+          ["Elements no requirement needs (judge)", String(bj.unjustified_elements.length), String(pj.unjustified_elements.length)],
           ["Illogical connections (judge)", String(bj.illogical_connections.length), String(pj.illogical_connections.length)],
         ] as [string, string, string][])
       : []),
+    ["C4 notation checklist (mechanical)", `${baseline.notation.percent}% (${baseline.notation.passed}/${baseline.notation.total})`, `${pipeline.notation.percent}% (${pipeline.notation.passed}/${pipeline.notation.total})`],
+    ["Diagrams drawn", `${baseline.views.length} (${rendered(baseline)})`, `${pipeline.views.length} (${rendered(pipeline)})`],
     ["Diagram renders", yesNo(renders.baseline), yesNo(renders.pipeline)],
-    ["Elements", String(baseline.stats.elements), String(pipeline.stats.elements)],
-    ["Relations", String(baseline.stats.relations), String(pipeline.stats.relations)],
+    ["Containers", String(baseline.stats.containers), String(pipeline.stats.containers)],
+    ["Components", String(baseline.stats.components), String(pipeline.stats.components)],
+    ["Provided interfaces", String(baseline.stats.interfaces), String(pipeline.stats.interfaces)],
+    ["Relationships", String(baseline.stats.relationships), String(pipeline.stats.relationships)],
     [
       "Elements that cite a requirement",
       `${baseline.stats.traced_elements} of ${baseline.stats.elements}`,
@@ -57,9 +67,9 @@ export function Comparison({ baseline, pipeline, renders, onJudged }: Props) {
       `${baseline.coverage.percent}% (${baseline.coverage.covered}/${baseline.coverage.total})`,
       `${pipeline.coverage.percent}% (${pipeline.coverage.covered}/${pipeline.coverage.total})`,
     ],
-    ["Datastore nodes", String(baseline.stats.datastore_nodes), String(pipeline.stats.datastore_nodes)],
+    ["Data-store containers", String(baseline.stats.datastore_containers), String(pipeline.stats.datastore_containers)],
     [
-      "Distinct datastore technologies",
+      "Distinct data-store technologies",
       baseline.stats.datastore_technologies.join(", ") || "none named",
       pipeline.stats.datastore_technologies.join(", ") || "none named",
     ],
@@ -141,9 +151,9 @@ export function Comparison({ baseline, pipeline, renders, onJudged }: Props) {
         </details>
       )}
       <p className="muted small">
-        The judge is a separate Gemini prompt that grades both diagrams, as Mermaid text, against the same design
+        The judge is a separate Gemini prompt that grades both, as PlantUML text, against the same design
         obligations ({pj?.obligations_from ?? "from the ArchDraft analysis"}). It is an LLM grading LLM output, so treat
-        single runs as indicative; scripts/evaluate.py averages several runs. Baseline counts are read from its Mermaid
+        single runs as indicative; scripts/evaluate.py averages several runs. Baseline counts are read from its PlantUML
         text by keyword and ID matching.
       </p>
     </section>

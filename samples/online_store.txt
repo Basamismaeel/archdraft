@@ -1,0 +1,14 @@
+# Online Store
+
+A small retailer wants an online store where shoppers browse products and place orders.
+
+## Functional requirements
+FR-01: Shoppers can browse and search the product catalogue with prices and stock levels.
+FR-02: Shoppers can place an order for one or more products.
+FR-03: Shoppers can see the status of their orders.
+FR-04: Shoppers can manage their customer profile and delivery addresses.
+FR-05: Staff can add products and update prices and stock levels.
+
+## Non-functional requirements
+NFR-01: Customer sign-in and account management are handled by the company's existing account system; the store delegates account work to it.
+NFR-02: Every order is linked to the customer who placed it and to the products it contains.

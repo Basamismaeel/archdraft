@@ -10,15 +10,19 @@ from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 
 from archdraft import service, storage
-from archdraft.agents.pipeline import ARCHITECT_NAME
-from archdraft.metrics import text_coverage
+from archdraft.agents.pipeline import cite_requirements_not_obligations
+from archdraft.render import svg
 from tests.conftest import (
-    LIBRARY_REQUIREMENTS,
+    BANKING_REQUIREMENTS,
     StubLlm,
+    banking_analysis,
+    banking_with_fulfilments,
+    component_answer,
     critic_report,
-    library_model_with_fulfilments,
     stub_answers,
 )
+
+JAR = svg.available() is None
 
 
 def use_stub(monkeypatch: pytest.MonkeyPatch, **answers: object) -> StubLlm:
@@ -27,134 +31,196 @@ def use_stub(monkeypatch: pytest.MonkeyPatch, **answers: object) -> StubLlm:
     return stub
 
 
-def broken_model_json() -> str:
-    broken = library_model_with_fulfilments()
-    broken.elements[2].satisfies = []  # untraced web app
-    for owner in [*broken.elements, *broken.relations]:
-        owner.satisfies = [r for r in owner.satisfies if r != "FR-04"]
-    return broken.model_dump_json()
-
-
 def text_of(request: object) -> str:
     return "".join(p.text or "" for c in request.contents for p in c.parts or [])  # type: ignore[attr-defined]
 
 
-def test_clean_run_goes_analyst_architect_validator_critic(
+def generic_label_components() -> str:
+    """The component designer's answer with one vague label: fails validation."""
+    design = component_answer()
+    design.relationships[0].description = "Uses"
+    return design.model_dump_json()
+
+
+def test_clean_run_follows_the_c4_levels(
     monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
 ) -> None:
     stub = use_stub(monkeypatch)
-    result = asyncio.run(service.generate(LIBRARY_REQUIREMENTS, "pipeline"))
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "pipeline"))
 
-    nodes = [n.node for n in result.timings.nodes]
-    assert nodes == [
+    assert [n.node for n in result.timings.nodes] == [
         "prepare_input",
         "requirements_analyst",
-        "build_architect_request",
-        ARCHITECT_NAME,
-        "validate_architecture",
+        "build_container_request",
+        "system_decomposer",
+        "build_component_request",
+        "component_designer",
+        "merge_model",
+        "validate_model_node",
         "build_review_request",
-        "architecture_critic",
+        "component_reviewer",
         "review_router",
-        "render_diagram",
+        "render_views",
     ]
-    assert result.llm_calls == 3
-    assert result.validation_errors == []
-    assert result.analysis is not None and len(result.analysis.obligations) == 2
-    assert result.review is not None and result.review_history[0].met == 2
-    # The architect is given the analyst's obligations, the critic the architect's design.
-    assert "OB-02" in text_of(stub.requests_for("ArchitectureModel")[0])
-    assert '"fulfilments"' in text_of(stub.requests_for("CriticReport")[0])
+    assert result.llm_calls == 4
+    assert [e for e in result.validation_errors if e.severity == "error"] == []
+    assert result.model is not None and len(result.model.components) == 6
+    assert [v.id for v in result.views] == [
+        "context",
+        "container",
+        "component-api",
+        "uml",
+        "uml-api",
+    ]
+    assert (
+        result.views[2].title == "Component diagram for Internet Banking System - API Application"
+    )
+    assert result.notation.percent == 100.0
+    assert result.coverage.percent == 100.0
+    if JAR:
+        assert all(v.svg and 'href="#el-' in v.svg and v.error is None for v in result.views)
+    # Each step receives what it needs.
+    assert "OB-02" in text_of(stub.requests_for("ContainerModel")[0])
+    component_request = text_of(stub.requests_for("ComponentDesign")[0])
+    assert "- api: API Application (api, Java and Spring MVC)" in component_request
+    assert "- db:" not in component_request  # data stores are not decomposed
+    assert '"components"' in text_of(stub.requests_for("CriticReport")[0])
     saved = json.loads((tmp_data_dir / f"{result.id}.json").read_text())
-    assert saved["analysis"]["obligations"][0]["id"] == "OB-01"
+    assert saved["views"][0]["puml"].startswith("@startuml")
     assert storage.list_projects()[0].id == result.id
 
 
 def test_rule_repair_then_critic_revision(
     monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
 ) -> None:
-    good = library_model_with_fulfilments().model_dump_json()
+    good = banking_with_fulfilments().model_dump_json()
     stub = use_stub(
         monkeypatch,
-        architectures=[broken_model_json(), good, good],
+        components=[generic_label_components()],
+        revisions=[good, good],
         critics=[
             critic_report(status="partial", findings=1).model_dump_json(),
             critic_report().model_dump_json(),
         ],
     )
-    result = asyncio.run(service.generate(LIBRARY_REQUIREMENTS, "pipeline"))
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "pipeline"))
 
-    # broken -> rule repair -> critic asks for revision -> revised -> critic accepts
-    assert len(stub.requests_for("ArchitectureModel")) == 3
+    # generic label -> rule repair (reviser) -> critic asks for a revision (reviser) -> accepted
+    assert len(stub.requests_for("C4Model")) == 2
     assert len(stub.requests_for("CriticReport")) == 2
     assert [a.error_count > 0 for a in result.validation_history] == [True, False, False]
     assert [r.partial for r in result.review_history] == [1, 0]
-    repair, revision = (text_of(r) for r in stub.requests_for("ArchitectureModel")[1:])
-    assert "element_traced" in repair and "FR-04: The system emails members" in repair
-    assert "No search index for a 1 s target." in revision and "OB-01 is partial" in revision
-    assert result.coverage.percent == 100.0
+    repair, revision = (text_of(r) for r in stub.requests_for("C4Model"))
+    assert "specific_label" in repair and "FR-04: Customers can reset" in repair
+    assert "Accounts controller bypasses the facade." in revision
+    assert "OB-01 is partial" in revision
 
 
 def test_only_one_revision_round(monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path) -> None:
     stub = use_stub(monkeypatch, critics=[critic_report(status="missing").model_dump_json()])
-    result = asyncio.run(service.generate(LIBRARY_REQUIREMENTS, "pipeline"))
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "pipeline"))
     assert len(stub.requests_for("CriticReport")) == 2
     assert [r.missing for r in result.review_history] == [1, 1]  # still reported, not hidden
 
 
-def test_errors_survive_when_repair_fails(
+def test_rewrites_are_skipped_when_the_time_budget_is_spent(
     monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
 ) -> None:
-    use_stub(monkeypatch, architectures=[broken_model_json()])
-    result = asyncio.run(service.generate(LIBRARY_REQUIREMENTS, "single_agent"))
-    assert result.llm_calls == 2  # one repair attempt, then stop
-    rules = {e.rule for e in result.validation_errors}
-    assert {"element_traced", "requirement_accounted_for"} <= rules
-    assert "class n_web_app flagged" in result.mermaid
-    assert result.analysis is None and result.review is None
-
-
-def test_baseline_extracts_mermaid_and_measures_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
-) -> None:
-    answer = (
-        "Here is the architecture:\n```mermaid\nflowchart TD\n"
-        "  U[Member] --> W[Web App]\n  W --> A[API]\n  A --> D[(PostgreSQL)]\n"
-        "  A --> L[(Loans DB - PostgreSQL)]\n```\nHope this helps."
+    monkeypatch.setenv("ARCHDRAFT_TIME_BUDGET_S", "0")
+    stub = use_stub(
+        monkeypatch,
+        components=[generic_label_components()],
+        critics=[critic_report(status="partial", findings=1).model_dump_json()],
     )
-    stub = use_stub(monkeypatch, baseline=answer)
-    result = asyncio.run(service.generate(LIBRARY_REQUIREMENTS, "baseline"))
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "pipeline"))
 
+    # No repair and no revision, but the critic still reviewed the model and the errors stay.
+    assert len(stub.requests_for("C4Model")) == 0
+    assert len(stub.requests_for("CriticReport")) == 1
+    assert result.review is not None and [r.partial for r in result.review_history] == [1]
+    assert any(e.severity == "error" for e in result.validation_errors)
+    assert [s.split(":")[0] for s in result.skipped_steps] == [
+        "Repair round skipped",
+        "Revision round skipped",
+    ]
+
+
+def test_agents_think_at_the_configured_level(monkeypatch: pytest.MonkeyPatch) -> None:
+    from google.genai import types
+
+    from archdraft.agents import pipeline
+    from archdraft.config import ConfigError
+
+    monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
+    agent = pipeline.build_requirements_analyst("gemini-test")
+    assert agent.generate_content_config is not None
+    thinking = agent.generate_content_config.thinking_config
+    assert thinking is not None and thinking.thinking_level == types.ThinkingLevel.LOW
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "high")
+    assert pipeline.generation_config().thinking_config.thinking_level == types.ThinkingLevel.HIGH  # type: ignore[union-attr]
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "extreme")
+    with pytest.raises(ConfigError):
+        pipeline.generation_config()
+
+
+def test_merge_keeps_both_relationships_when_ids_collide(
+    monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
+) -> None:
+    design = component_answer()
+    design.relationships[0].id = "r1"  # the container architect already used r1
+    use_stub(monkeypatch, components=[design.model_dump_json()])
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "pipeline"))
+    ids = [r.id for r in result.model.relationships]  # type: ignore[union-attr]
+    assert "r1" in ids and "r1-2" in ids
+
+
+def test_single_agent_is_one_call_plus_repair(
+    monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
+) -> None:
+    broken = banking_with_fulfilments()
+    broken.containers[3].technology = ""
+    stub = use_stub(
+        monkeypatch,
+        revisions=[broken.model_dump_json(), banking_with_fulfilments().model_dump_json()],
+    )
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "single_agent"))
+    assert len(stub.requests_for("C4Model")) == 2  # architect, then one repair
+    assert result.analysis is None and result.review is None
+    assert [v.kind for v in result.views] == ["context", "container", "component", "uml", "uml"]
+
+
+def test_baseline_extracts_plantuml_and_measures_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
+) -> None:
+    stub = use_stub(monkeypatch)
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "baseline"))
     assert stub.requests[0].config.response_schema is None
     assert result.model is None
-    assert result.mermaid.startswith("flowchart TD")
-    assert "Hope this helps" not in result.mermaid
-    assert result.stats.elements == 5
-    assert result.stats.relations == 4
-    assert result.stats.datastore_nodes == 2
-    assert result.stats.datastore_technologies == ["PostgreSQL"]
-    assert result.coverage.covered == 0 and result.coverage.total == 6
+    assert [v.kind for v in result.views] == ["baseline"]
+    assert result.views[0].puml.startswith("@startuml") and "Here is" not in result.views[0].puml
+    assert result.stats.components == 3 and result.stats.relationships == 2
+    assert result.notation.percent == 0.0
+    assert result.coverage.total == 5 and result.coverage.covered == 0
+    if JAR:
+        assert result.views[0].svg and result.views[0].error is None
 
 
 def test_judge_grades_runs_against_shared_obligations(
     monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
 ) -> None:
     stub = use_stub(monkeypatch)
-    pipeline = asyncio.run(service.generate(LIBRARY_REQUIREMENTS, "pipeline"))
-    baseline = asyncio.run(service.generate(LIBRARY_REQUIREMENTS, "baseline"))
+    pipeline = asyncio.run(service.generate(BANKING_REQUIREMENTS, "pipeline"))
+    baseline = asyncio.run(service.generate(BANKING_REQUIREMENTS, "baseline"))
     grades = asyncio.run(service.judge_saved([pipeline.id, baseline.id]))
 
-    assert grades[pipeline.id].score == 100.0 and grades[baseline.id].total == 2
+    assert grades[pipeline.id].score == 75.0  # 1 met + 1 partial of 2
+    assert grades[pipeline.id].notation_score == 50.0
     assert grades[baseline.id].obligations_from == f"analysis of run {pipeline.id}"
-    # Both diagrams went to the same judge prompt; the analyst was not called again.
-    assert len(stub.requests_for("RequirementsAnalysis")) == 1
+    assert len(stub.requests_for("RequirementsAnalysis")) == 1  # analyst not called again
     judged = [text_of(r) for r in stub.requests_for("JudgeReport")]
-    assert any("A[App] --> B[(DB)]" in t for t in judged)
+    assert any("!include <C4/C4_Component>" in t for t in judged)
+    assert any("[Web App] --> [API]" in t for t in judged)
     assert json.loads((tmp_data_dir / f"{baseline.id}.json").read_text())["judgement"]
-
-
-def test_baseline_coverage_reads_id_shorthand() -> None:
-    coverage = text_coverage('A["Service FR-01/02/04"] --> B["NFR-01"]', LIBRARY_REQUIREMENTS)
-    assert coverage.uncovered == ["FR-03", "NFR-02"]
 
 
 def test_overloaded_model_is_retried_at_node_level(
@@ -185,5 +251,22 @@ def test_overloaded_model_is_retried_at_node_level(
 
     stub = FlakyStub(model="stub", responses=stub_answers())
     monkeypatch.setattr(service, "resolve_model", lambda: stub)
-    result = asyncio.run(service.generate(LIBRARY_REQUIREMENTS, "pipeline"))
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "pipeline"))
     assert result.analysis is not None and result.review is not None
+
+
+def test_rendering_without_plantuml_keeps_the_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_data_dir: Path
+) -> None:
+    monkeypatch.setattr(svg, "available", lambda: "PlantUML is not installed. Run setup.")
+    use_stub(monkeypatch)
+    result = asyncio.run(service.generate(BANKING_REQUIREMENTS, "pipeline"))
+    assert all(v.svg is None and v.error and v.puml for v in result.views)
+
+
+def test_obligation_ids_cited_as_requirements_are_translated() -> None:
+    model = banking_with_fulfilments()
+    model.components[4].satisfies = ["OB-01"]  # the facade cites the obligation, not NFR-01
+    fixed = cite_requirements_not_obligations(model, banking_analysis().obligations)
+    assert fixed.components[4].satisfies == ["NFR-01"]
+    assert model.components[4].satisfies == ["OB-01"]  # the input is not changed

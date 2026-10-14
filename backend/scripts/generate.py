@@ -1,4 +1,4 @@
-"""Stage 1 proof: run the ADK pipeline from the command line, no UI.
+"""Run ArchDraft from the command line, no UI.
 
 python scripts/generate.py ../samples/library.txt
 python scripts/generate.py ../samples/car_sales.txt --mode baseline
@@ -21,9 +21,15 @@ def print_summary(result: GenerateResult) -> None:
         print(f"system          {result.model.system_name}")
         print(f"requirements    {len(result.model.requirements)}")
     s = result.stats
-    print(f"elements        {s.elements} ({s.traced_elements} traced), relations {s.relations}")
+    print(
+        f"C4 model        {s.people} people, {s.external_systems} external systems, "
+        f"{s.containers} containers, {s.components} components, {s.interfaces} interfaces, "
+        f"{s.relationships} relationships ({s.traced_elements}/{s.elements} elements traced)"
+    )
     techs = ", ".join(s.datastore_technologies) or "-"
-    print(f"datastores      {s.datastore_nodes} nodes, technologies: {techs}")
+    print(f"data stores     {s.datastore_containers} containers, technologies: {techs}")
+    n = result.notation
+    print(f"C4 checklist    {n.passed}/{n.total} items pass")
     c = result.coverage
     print(f"coverage        {c.covered}/{c.total} = {c.percent}%  ({c.basis})")
     if c.uncovered:
@@ -49,7 +55,12 @@ def print_summary(result: GenerateResult) -> None:
     trail = " -> ".join(f"{n.node} {n.ms}ms" for n in result.timings.nodes)
     print(f"pipeline        {trail}")
     print(f"total           {result.timings.total_ms} ms, {result.llm_calls} LLM call(s)")
-    print("\n" + result.mermaid)
+    for view in result.views:
+        state = "rendered" if view.svg and not view.error else f"NOT rendered: {view.error}"
+        print(f"view            {view.title} ({state})")
+    print("\nPlantUML of the first component diagram (all views are in the saved run):\n")
+    first = next((v for v in result.views if v.kind in ("component", "baseline")), result.views[0])
+    print(first.puml)
 
 
 def main() -> int:
