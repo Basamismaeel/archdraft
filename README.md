@@ -13,6 +13,20 @@ It is built on **Google's Agent Development Kit (ADK) 2.11** with Gemini. Five a
 
 **Live demo:** <https://basamismaeel.github.io/archdraft/> replays real Gemini runs saved from ArchDraft. It has no backend and no API key, so it cannot generate from new requirements: run it locally for that (below).
 
+
+## Parallel functional architecture design
+
+The default **local** frontend now opens the independent design module. It accepts functional requirements (FR identifiers), a system name and architecture style. An optional `merged_analysis.json` from the upstream requirements stage must preserve the same IDs and text. This module does not run requirements-analysis agents or non-functional/ATAM evaluation.
+
+A LangGraph controller launches Gemini, Qwen and Nemotron branches concurrently. Each receives the exact same initial instructions, source requirements and JSON schema. Each branch then uses the same component-design template with its own decomposition. Component output is paged (one component and up to three relationships per page, ten pages maximum) to accommodate restrictive free API limits. The aggregator starts only after **all three complete candidates** arrive; any branch failure produces an incomplete run with preserved evidence rather than an apparent consensus from fewer models.
+
+The Gemini aggregator selects a complete candidate or reconciles compatible decisions. Existing deterministic C4 checks, verbatim source checks and Level-3 component traceability validate the selected draft. Up to two correction rounds are allowed. Remaining errors produce **Revision needed**, never automatic acceptance. Citation coverage does not establish functional correctness; all drafts require human review.
+
+Copy `.env.example` to `.env` and set backend-only `GOOGLE_API_KEY`, `GROQ_API_KEY` and `OPENROUTER_API_KEY`. Default models are `gemini-3.8-flash`, `qwen/qwen3.8-27b` and `nvidia/nemotron-3-ultra-550b-a55b:free`. Set `GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite` for the lighter backup during Gemini overload. Exact prompts, schemas, provider request bodies (without authentication headers), responses, token usage and actual answering model names are shown in **Prompts & run evidence** and can be downloaded. Initial prompt SHA-256 hashes verify equality across branches.
+
+Start the API and frontend using the commands below. The earlier sequential comparison remains available at `/?workflow=legacy`; the public GitHub Pages build still replays its existing saved examples. New endpoints live under `/api/design/`; private run artifacts are stored in gitignored `data/design_runs/`. Provider quota failures remain visible and retries are bounded; free endpoints are capacity-limited. No credentials or private runs belong in commits.
+
+
 ---
 
 ## Run it
