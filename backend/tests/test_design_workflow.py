@@ -388,3 +388,42 @@ def test_cancellation_stops_parallel_branches_without_saving_a_result() -> None:
 
     asyncio.run(cancel())
     assert engine.history() == []
+
+
+def test_repeated_token_bucket_limits_wait_before_retrying() -> None:
+    from unittest.mock import AsyncMock
+
+    response = {
+        "model": "qwen/test",
+        "choices": [
+            {"finish_reason": "stop", "message": {"content": fixture_model().model_dump_json()}}
+        ],
+    }
+
+    def limited() -> HTTPError:
+        return HTTPError(
+            "https://api.groq.com",
+            429,
+            "limited",
+            {},
+            BytesIO(b'{"error":{"message":"Please try again in 20s."}}'),
+        )
+
+    evidence = []
+    with (
+        patch("archdraft.design.providers._post", side_effect=[limited(), limited(), response]),
+        patch("archdraft.design.providers.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        result = asyncio.run(
+            ProviderClient().call(
+                ModelConfig("groq", "qwen/test", "GROQ_API_KEY"),
+                "B",
+                "components",
+                [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+                C4Model,
+                evidence,
+            )
+        )
+    assert result == fixture_model()
+    assert len(evidence) == 3 and sleep.await_count == 2
+    assert evidence[-1].actual_model == "qwen/test"

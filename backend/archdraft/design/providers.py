@@ -143,8 +143,14 @@ class ProviderClient:
         attempt = 0
         last_error = "No response"
         for index, model in enumerate(models):
-            tries = 1 if index < len(models) - 1 else 2
+            tries = 1 if index < len(models) - 1 else 4
+            rate_limited = False
             for retry in range(tries):
+                # Token reservations may still exceed the bucket after its first reset.
+                # Allow two extra waits for 429s, keeping malformed responses at two tries.
+                if retry >= 2 and not rate_limited:
+                    break
+                rate_limited = False
                 attempt += 1
                 body, url, headers = self._request(config, model, messages, schema)
                 record = PromptEvidence(
@@ -181,6 +187,7 @@ class ProviderClient:
                     if detail:
                         record.error += ": " + redact(str(detail))[:600]
                     last_error = record.error
+                    rate_limited = exc.code == 429
                     retryable = exc.code in {408, 429, 500, 502, 503, 504}
                     if not retryable:
                         raise ModelFailure(record.error) from exc

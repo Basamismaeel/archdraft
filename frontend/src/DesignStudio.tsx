@@ -346,8 +346,8 @@ export default function DesignStudio() {
                           blocking findings
                         </p>
                       )}
-                      {candidate?.error && (
-                        <p className="ds-error-text">{candidate.error}</p>
+                      {(candidate?.error || event?.detail) && (
+                        <p className="ds-error-text">{candidate?.error || event?.detail}</p>
                       )}
                       {candidate?.model && (
                         <button
