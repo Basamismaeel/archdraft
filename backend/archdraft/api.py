@@ -16,11 +16,13 @@ from pydantic import BaseModel, Field
 
 from archdraft import config, service, storage
 from archdraft.config import ConfigError
+from archdraft.design.api import router as design_router
 from archdraft.service import GenerateResult, GenerationError, Judgement, Mode
 
 logger = logging.getLogger("archdraft")
 
 app = FastAPI(title="ArchDraft API", version="0.1.0")
+app.include_router(design_router)
 
 
 class GenerateRequest(BaseModel):
